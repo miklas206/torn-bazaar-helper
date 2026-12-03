@@ -1,6 +1,6 @@
 # Bazaar Auto on PC and Torn PDA
 
-Install or update the [published script](https://greasyfork.org/en/scripts/580791). For Torn PDA, choose END injection. Reload your Bazaar tab and open **Add items** or **Manage items**. Use the **⚙ Bazaar settings** button beside chat on any Bazaar page. In the settings panel, save a Torn API key with access to the item catalogue and your player profile.
+Install or update the [published script](https://greasyfork.org/en/scripts/580791). For Torn PDA, choose END injection. Reload your Bazaar tab and open **Add items** or **Manage items**. Use the **Bazaar settings** market stall icon beside chat on any Bazaar page. In the settings panel, save a Torn API key with access to the item catalogue and your player profile.
 
 ## Pricing
 

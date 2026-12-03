@@ -66,7 +66,14 @@ function startBazaarAuto(win, doc) {
         settingsUI?.drawer.remove();
         const trigger = doc.createElement('button');
         trigger.type = 'button'; trigger.id = 'tba-settings-button'; trigger.dataset.action = 'settings';
-        trigger.title = 'Bazaar settings'; trigger.textContent = '⚙';
+        trigger.title = 'Bazaar settings';
+        trigger.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path fill="#edbe80" d="M4 10h2v8h12v-8h2v11H4z"/>
+            <path fill="#66c9ac" d="M7 14h4v3H7zm5-1h4v4h-4z"/>
+            <path fill="#f17458" d="M4 3h16l2 5v2a2 2 0 0 1-4 0 2 2 0 0 1-4 0 2 2 0 0 1-4 0 2 2 0 0 1-4 0 2 2 0 0 1-4 0V8z"/>
+            <path fill="#ffdfae" d="M7.2 3h3.2L10 8v2a2 2 0 0 1-4 0V8zm6.4 0h3.2L18 8v2a2 2 0 0 1-4 0V8z"/>
+            <path stroke="#fff0cf" stroke-linecap="round" stroke-width="1.5" d="M4 18h16"/>
+        </svg>`;
         trigger.setAttribute('aria-label', 'Bazaar settings');
         trigger.setAttribute('aria-expanded', 'false'); trigger.setAttribute('aria-controls', 'tba-settings');
         placeSettings(trigger);
@@ -135,7 +142,7 @@ function startBazaarAuto(win, doc) {
         let panel = doc.getElementById('tba-panel');
         if (panel) return panel;
         panel = doc.createElement('section');panel.id = 'tba-panel';panel.setAttribute('aria-label', 'Bazaar Auto');
-        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.3.2</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
+        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.3.3</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
         panel.querySelector('[name=enabled]').checked = settings.enabled;
         panel.querySelector('[name=enabled]').addEventListener('change', event => {
             settings.enabled = event.target.checked;

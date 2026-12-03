@@ -3,40 +3,59 @@
 #tba-panel .tba-top { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }
 #tba-panel strong { color:#d8e9f5; font-size:14px; } #tba-panel small { color:#9faab4; font-size:10px; }
 #tba-panel label { display:inline-flex; gap:6px; align-items:center; }
-#tba-panel button { padding:5px 9px; border:1px solid #686d74; border-radius:5px; background:linear-gradient(#44494f,#2f3339); color:#f2f2f2; cursor:pointer; font:12px Arial,sans-serif; }
+#tba-panel button, #tba-settings button, .tba-quick button {
+    appearance:none; padding:5px 11px; min-height:30px; border:1px solid #536767; border-radius:8px;
+    background:#293938; color:#e4f2ee; box-shadow:none; text-shadow:none; cursor:pointer; font:600 12px/1.2 Arial,sans-serif;
+}
+#tba-settings [data-action=save-key] { background:#a1dbca; color:#142922; border-color:#a1dbca; }
 #tba-panel p { margin:6px 0 0; overflow-wrap:anywhere; }
 #tba-panel .tba-help { color:#aab3bc; font-size:11px; }
 #tba-settings { position:fixed; z-index:2147483000; inset:80px auto auto 16px; margin:0; padding:0; width:min(460px,calc(100vw - 32px)); max-height:80vh; max-height:80dvh; display:flex; flex-direction:column; color-scheme:dark; background:#151c25; color:#eef4fb; border:1px solid #43546a; border-radius:14px; box-shadow:0 14px 40px #0008; font:13px/1.45 Arial,sans-serif; }
 #tba-settings header { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-bottom:1px solid #344150; }
 #tba-settings h2 { margin:0; color:#fff; font:bold 20px/1.3 Arial,sans-serif; }
-#tba-settings button { border-radius:7px; background:#263548; border-color:#50637b; color:#fff; min-height:34px; }
-#tba-settings [data-action=close-settings] { width:36px; font-size:20px; }
+#tba-settings button { min-height:34px; }
+#tba-settings [data-action=close-settings] { width:36px; padding:0; font-size:20px; }
 #tba-settings .tba-settings-body { overflow:auto; overscroll-behavior:contain; padding:12px 14px; }
 #tba-settings details { margin:0 0 8px; padding:10px 12px; border:1px solid #344150; border-radius:8px; background:#1b2634; }
 #tba-settings summary { color:#eef4fb; font-weight:bold; cursor:pointer; }
 #tba-settings .tba-key-label { display:grid; gap:5px; margin:10px 0; }
 #tba-settings input[type=password] { width:100%; min-width:0; padding:8px; background:#101720; color:white; border:1px solid #50637b; border-radius:6px; }
 #tba-settings p { margin-top:10px; color:#b5c4d7; }
-#tba-settings .tba-option { display:flex; align-items:center; min-height:40px; }
+#tba-settings .tba-option { display:flex; align-items:center; gap:8px; min-height:40px; }
 @media(max-width:759px) {
     #tba-settings { inset:auto 0 0; width:100%; max-height:78dvh; border-radius:14px 14px 0 0; padding-bottom:env(safe-area-inset-bottom); }
     #tba-settings input[type=password] { font-size:16px; }
 }
-#tba-panel input[type=checkbox] { accent-color:#87b8d9; }
+#tba-panel input[type=checkbox], #tba-settings input[type=checkbox], .tba-quick input[type=checkbox] {
+    appearance:none; box-sizing:border-box; display:inline-grid; place-content:center; flex:none;
+    width:18px; height:18px; margin:0; border:1.5px solid #859795; border-radius:5px; background:#192325; cursor:pointer;
+}
+:is(#tba-panel, #tba-settings, .tba-quick) input[type=checkbox]:checked { background:#a1dbca; border-color:#a1dbca; }
+:is(#tba-panel, #tba-settings, .tba-quick) input[type=checkbox]:checked::after {
+    content:""; width:8px; height:4px; border:solid #142922; border-width:0 0 2px 2px; transform:translateY(-1px) rotate(-45deg);
+}
+@media (forced-colors:active) {
+    :is(#tba-panel, #tba-settings, .tba-quick) input[type=checkbox] { appearance:auto; }
+    :is(#tba-panel, #tba-settings, .tba-quick) input[type=checkbox]::after { display:none; }
+}
 .tba-rule { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; margin:3px 0 3px 8px; color:#c7cdd3; font:11px/1.4 Arial,sans-serif; vertical-align:middle; }
 .tba-rule label { display:inline-flex; align-items:center; gap:4px; }
-.tba-rule select, .tba-rule input { min-height:25px; max-width:100%; padding:3px 5px; border:1px solid #626870; border-radius:4px; background:#24282d; color:#eceef1; font:11px Arial,sans-serif; }
+.tba-rule select, .tba-rule input { min-height:25px; max-width:100%; padding:3px 5px; border:1px solid #526061; border-radius:7px; background:#222d30; color-scheme:dark; color:#eceef1; font:11px Arial,sans-serif; }
 .tba-rule select { max-width:155px; } .tba-rule input { width:65px; }
 .tba-rule [hidden] { display:none!important; }
 input[data-tba-state=ready] { outline:1px solid #72a88a; outline-offset:1px; }
 input[data-tba-state=error] { outline:1px solid #d5a65d; outline-offset:1px; }
-#tba-panel :focus-visible, .tba-rule :focus-visible { outline:2px solid #9cc7e5; outline-offset:2px; }
+#tba-settings-button:focus-visible, #tba-panel :focus-visible, #tba-settings :focus-visible, .tba-quick :focus-visible, .tba-rule :focus-visible { outline:2px solid #9cc7e5; outline-offset:2px; }
 @media(max-width:480px) { #tba-panel { padding:8px; } #tba-panel .tba-top { gap:7px 10px; } .tba-rule { margin-left:4px; } }
 .tba-quick { display:inline-flex; align-items:center; gap:3px; margin-inline:4px; vertical-align:middle; }
 .tba-quick label, .tba-quick button { display:inline-flex; align-items:center; justify-content:center; min-width:28px; min-height:28px; cursor:pointer; }
-.tba-quick input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:#87b8d9; }
-.tba-quick button { padding:2px 6px; border:1px solid #686d74; border-radius:4px; background:#30353b; color:#f2f2f2; font:12px Arial,sans-serif; }
-.tba-quick :focus-visible { outline:2px solid #9cc7e5; outline-offset:1px; }
+.tba-quick button { min-width:36px; padding:3px 8px; }
+@media (hover:hover) {
+    :is(#tba-panel, #tba-settings, .tba-quick) button:hover, #tba-settings-button:hover { border-color:#a1dbca; }
+}
+@media (pointer:coarse) {
+    .tba-quick label, .tba-quick button, #tba-panel button, #tba-panel label { min-height:36px; }
+}
 #bazaarRoot:not(.tba-show-rules) .tba-rule, #tba-panel [hidden] { display:none!important; }
 
 #tba-overview {box-sizing:border-box;width:100%;margin:8px 0;padding:10px 12px;border:1px solid #454a50;border-radius:7px;background:#262a2f;color:#e5e8ec;font:13px/1.45 Arial,sans-serif;}
