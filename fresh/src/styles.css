@@ -1,0 +1,20 @@
+#tba-panel, #tba-panel *, .tba-rule, .tba-rule * { box-sizing:border-box; }
+#tba-panel { width:100%; margin:8px 0; padding:10px 12px; border:1px solid #454a50; border-radius:7px; background:#262a2f; color:#e5e8ec; font:12px/1.45 Arial,sans-serif; }
+#tba-panel .tba-top { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }
+#tba-panel strong { color:#d8e9f5; font-size:14px; } #tba-panel small { color:#9faab4; font-size:10px; }
+#tba-panel label { display:inline-flex; gap:6px; align-items:center; }
+#tba-panel button { padding:5px 9px; border:1px solid #686d74; border-radius:5px; background:linear-gradient(#44494f,#2f3339); color:#f2f2f2; cursor:pointer; font:12px Arial,sans-serif; }
+#tba-panel details { max-width:100%; } #tba-panel summary { cursor:pointer; color:#b9cddc; }
+#tba-panel .tba-settings { padding:8px 0 0; } #tba-panel .tba-settings label { display:block; margin-bottom:6px; }
+#tba-panel input[type=password] { display:block; width:230px; max-width:100%; margin-top:4px; padding:6px; border:1px solid #656a72; border-radius:4px; background:#181b1e; color:#fff; }
+#tba-panel p { margin:6px 0 0; overflow-wrap:anywhere; } #tba-panel .tba-help, #tba-panel .tba-settings p { color:#aab3bc; font-size:11px; }
+#tba-panel input[type=checkbox] { accent-color:#87b8d9; }
+.tba-rule { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; margin:3px 0 3px 8px; color:#c7cdd3; font:11px/1.4 Arial,sans-serif; vertical-align:middle; }
+.tba-rule label { display:inline-flex; align-items:center; gap:4px; }
+.tba-rule select, .tba-rule input { min-height:25px; max-width:100%; padding:3px 5px; border:1px solid #626870; border-radius:4px; background:#24282d; color:#eceef1; font:11px Arial,sans-serif; }
+.tba-rule select { max-width:155px; } .tba-rule input { width:65px; }
+.tba-rule [hidden] { display:none!important; }
+input[data-tba-state=ready] { outline:1px solid #72a88a; outline-offset:1px; }
+input[data-tba-state=error] { outline:1px solid #d5a65d; outline-offset:1px; }
+#tba-panel :focus-visible, .tba-rule :focus-visible { outline:2px solid #9cc7e5; outline-offset:2px; }
+@media(max-width:480px) { #tba-panel { padding:8px; } #tba-panel .tba-top { gap:7px 10px; } .tba-rule { margin-left:4px; } }

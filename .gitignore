@@ -1,0 +1,10 @@
+/*
+!/.gitignore
+!/.github/
+!/LICENSE
+!/README.md
+!/bazaar-helper.user.js
+!/package*.json
+!/fresh/
+/fresh/tests/artifacts/
+__pycache__/
