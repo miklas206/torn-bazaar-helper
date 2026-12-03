@@ -47,7 +47,7 @@ function startBazaarAuto(win, doc) {
         let panel = doc.getElementById('tba-panel');
         if (panel) return panel;
         panel = doc.createElement('section');panel.id = 'tba-panel';panel.setAttribute('aria-label', 'Bazaar Auto');
-        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.0.1</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><details><summary>Settings</summary><div class="tba-settings"><label>Torn API key<input name="key" type="password" autocomplete="off" spellcheck="false" aria-label="Torn API key"></label><button type="button" data-action="save-key">Save key</button><p>Prices are $1 below the cheapest other seller on Weav3r, with the Torn shop sell price as the minimum. Your key is sent only to the Torn API.</p></div></details></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
+        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.0.2</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><details><summary>Settings</summary><div class="tba-settings"><label>Torn API key<input name="key" type="password" autocomplete="off" spellcheck="false" aria-label="Torn API key"></label><button type="button" data-action="save-key">Save key</button><p>Prices are $1 below the cheapest other seller on Weav3r, with the Torn shop sell price as the minimum. Your key is sent only to the Torn API.</p></div></details></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
         panel.querySelector('[name=enabled]').checked = settings.enabled;
         panel.querySelector('[name=key]').value = settings.key;
         panel.querySelector('details').open = !settings.key;
@@ -212,8 +212,17 @@ function startBazaarAuto(win, doc) {
         queued = new Map();
         const ordered = [...rows].sort((a, b) => Number(manualQty.has(b.quantity)) - Number(manualQty.has(a.quantity)));
         for (const row of ordered) {
-            if (!eligible(row)) {delete row.price.dataset.tbaState;continue;}
-            if (manualPrice.has(row.price)) {row.price.dataset.tbaState = 'manual';continue;}
+            if (!eligible(row)) {
+                if (row.price.dataset.tbaState && !manualPrice.has(row.price)) row.price.removeAttribute('title');
+                delete row.price.dataset.tbaState;
+                states.delete(row.price);
+                continue;
+            }
+            if (manualPrice.has(row.price)) {
+                row.price.dataset.tbaState = 'manual';
+                row.price.title = 'Bazaar Auto: Your manual price.';
+                continue;
+            }
             const previous = states.get(row.price);
             if (previous?.generation === generation && previous.done && number(row.price) === previous.price) continue;
             if (prices.has(row.item.id)) {fill(row, prices.get(row.item.id));continue;}

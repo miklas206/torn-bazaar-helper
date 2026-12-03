@@ -53,7 +53,12 @@ async function addScenario(browser,mobile){
     await page.waitForFunction(()=>document.querySelector('#q1b').value==='8');
     f.release();
     await page.waitForFunction(()=>document.querySelector('#p1b').value==='999'&&document.querySelector('#p2').value==='1,999');
+    await page.locator('#q2').fill('0');
+    await page.waitForFunction(()=>!document.querySelector('#p2').dataset.tbaState);
+    await page.locator('#q2').fill('20');
+    await page.waitForSelector('#p2[data-tba-state=ready]');
     assert.equal(await page.locator('#p1a').inputValue(),'1,234');
+    assert.equal(await page.locator('#p1a').getAttribute('title'),'Bazaar Auto: Your manual price.');
     assert.equal(f.calls.filter(call=>call.id===1).length,1);assert.equal(f.calls.filter(call=>call.id===2).length,1);
     assert.equal(f.calls.filter(call=>call.id===3).length,0);
     assert.ok(f.calls.filter(call=>call.id).every(call=>!call.url.includes('test-key')));
