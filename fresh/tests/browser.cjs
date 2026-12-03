@@ -43,7 +43,7 @@ async function addScenario(browser,mobile){
     assert.equal(f.calls.filter(call=>call.id).length,0);
     assert.equal(await page.locator('[role=dialog],.qlbh-popup,.qlbh-wrapper').count(),0);
     const first=page.locator('#q1a').locator('xpath=ancestor::li'),flower=page.locator('#q2').locator('xpath=ancestor::li');
-    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    await page.getByRole('button',{name:'Bazaar settings',exact:true}).click();
     const stockRules = page.getByLabel('Show saved stock rules on each row');
     const bounds = await page.locator('#tba-settings').boundingBox();
     assert.ok(bounds && bounds.x >= 0 && bounds.y >= 0);
@@ -54,7 +54,7 @@ async function addScenario(browser,mobile){
     await page.keyboard.press('Escape');
     assert.equal(await first.locator('[data-role=rule]').isVisible(),false);
     await page.reload();await f.inject();
-    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    await page.getByRole('button',{name:'Bazaar settings',exact:true}).click();
     assert.equal(await stockRules.isChecked(),false);
     await stockRules.check();
     await page.getByRole('button',{name:'Close settings'}).click();
@@ -142,7 +142,7 @@ async function manageScenario(browser,mobile){
 async function installScenario(browser,mobile){
     const f=await fixture(browser,{mobile,fresh:true}),{page}=f;
     await page.waitForTimeout(250);assert.equal((await page.evaluate(()=>tornCalls)).length,0);assert.equal(f.calls.filter(call=>call.id).length,0);
-    assert.equal(await page.locator('[data-action=settings]').innerText(),'Settings');
+    assert.equal(await page.locator('[data-action=settings]').getAttribute('aria-label'),'Bazaar settings');
     assert.equal(await page.locator('[data-action=refresh]').innerText(),'Refresh prices');
     assert.equal(await page.locator('[name=key]').getAttribute('aria-label'),'Torn API key');
     await page.locator('[data-action=settings]').click();

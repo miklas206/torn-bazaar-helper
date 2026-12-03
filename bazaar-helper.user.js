@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Questionably Legal Bazaar Helper PC & PDA
 // @namespace    SlightlyLegal.Torn.Bazaar
-// @version      8.3.1
+// @version      8.3.2
 // @description  Automatic Bazaar prices and remembered Add quantities / stock reserves.
 // @author       Miklas
 // @license      MIT
@@ -250,7 +250,7 @@ function startBazaarAuto(win, doc) {
     let route = '', generation = 0, submitted = false, lastInteraction = 0, scheduled = false, writing = 0;
     let rows = [], states = new WeakMap(), fieldItems = new WeakMap(), manualQty = new WeakSet(), manualPrice = new WeakSet();
     const prices = new Map(), errors = new Map(), running = new Map();let queued = new Map();
-    const owned = '#tba-overview, #tba-panel, .tba-rule, .tba-quick';
+    const owned = '#tba-settings-button, #tba-settings, #tba-overview, #tba-panel, .tba-rule, .tba-quick';
     const mode = () => /^#\/?(add|manage)(?:[/?&]|$)/i.exec(win.location.hash)?.[1]?.toLowerCase() || '';
     const foreground = () => !doc.hidden && doc.visibilityState === 'visible' && doc.hasFocus();
     const active = () => settings.enabled && !submitted && !!mode() && foreground() && lastInteraction > 0 && Date.now() - lastInteraction < 60000;
@@ -272,12 +272,34 @@ function startBazaarAuto(win, doc) {
         generation++;submitted = false;queued.clear();prices.clear();errors.clear();states = new WeakMap();
         if (clearManual) {manualQty = new WeakSet();manualPrice = new WeakSet();}
     }
-    function mount(root) {
-        let panel = doc.getElementById('tba-panel');
-        if (panel) return panel;
-        panel = doc.createElement('section');panel.id = 'tba-panel';panel.setAttribute('aria-label', 'Bazaar Auto');
-        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.3.1</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><button type="button" data-action="settings" aria-controls="tba-settings" aria-expanded="false">Settings</button></div>
-            <section id="tba-settings" popover="manual" hidden aria-labelledby="tba-settings-title">
+    let settingsUI;
+    function placeSettings(trigger) {
+        const anchor = ['notes_panel_button', 'people_panel_button'].map(id => doc.getElementById(id))
+            .find(el => el && el.getBoundingClientRect().width && el.getBoundingClientRect().height);
+        const parent = anchor?.parentElement || doc.body;
+        const classes = anchor ? anchor.className + ' tba-docked' : 'tba-floating';
+        if (trigger.className !== classes) trigger.className = classes;
+        const rect = anchor?.getBoundingClientRect();
+        const width = rect ? Math.max(24, Math.min(44, rect.width)) + 'px' : '';
+        const height = rect ? Math.max(24, Math.min(44, rect.height)) + 'px' : '';
+        if (trigger.style.width !== width) trigger.style.width = width;
+        if (trigger.style.height !== height) trigger.style.height = height;
+        if (trigger.parentElement !== parent) parent.appendChild(trigger);
+    }
+    function mountSettings(root) {
+        if (settingsUI?.root === root && settingsUI.drawer.isConnected) {
+            placeSettings(settingsUI.trigger); return;
+        }
+        settingsUI?.trigger.remove();
+        settingsUI?.drawer.remove();
+        const trigger = doc.createElement('button');
+        trigger.type = 'button'; trigger.id = 'tba-settings-button'; trigger.dataset.action = 'settings';
+        trigger.title = 'Bazaar settings'; trigger.textContent = '⚙';
+        trigger.setAttribute('aria-label', 'Bazaar settings');
+        trigger.setAttribute('aria-expanded', 'false'); trigger.setAttribute('aria-controls', 'tba-settings');
+        placeSettings(trigger);
+        const template = doc.createElement('template');
+        template.innerHTML = `<section id="tba-settings" popover="manual" hidden aria-labelledby="tba-settings-title">
                 <header><h2 id="tba-settings-title" tabindex="-1">Bazaar settings</h2><button type="button" data-action="close-settings" aria-label="Close settings">×</button></header>
                 <div class="tba-settings-body">
                     <details open><summary>API key and pricing</summary>
@@ -289,19 +311,19 @@ function startBazaarAuto(win, doc) {
                         <label class="tba-option"><input type="checkbox" name="show-rules"> Show saved stock rules on each row</label><span data-role="stock-status" role="status"></span>
                     </details>
                 </div>
-            </section><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
-        panel.querySelector('[name=show-rules]').checked = !!read('tba_show_rules', true);
-        panel.querySelector('[name=show-rules]').addEventListener('change', event => {
+            </section>`;
+        const drawer = template.content.firstElementChild;
+        doc.body.appendChild(drawer);
+        settingsUI = {trigger, drawer, root};
+        const title = drawer.querySelector('h2');
+        drawer.querySelector('[name=key]').value = settings.key;
+        drawer.querySelector('[name=show-rules]').checked = !!read('tba_show_rules', true);
+        drawer.querySelector('[name=show-rules]').addEventListener('change', event => {
             root.classList.toggle('tba-show-rules', event.target.checked);
             try {win.localStorage.setItem('tba_show_rules', JSON.stringify(event.target.checked));}
-            catch {text(panel.querySelector('[data-role=stock-status]'), 'This setting applies only to this visit.');}
+            catch {text(drawer.querySelector('[data-role=stock-status]'), 'This setting applies only to this visit.');}
         });
-        root.classList.toggle('tba-show-rules', panel.querySelector('[name=show-rules]').checked);
-        panel.querySelector('[name=enabled]').checked = settings.enabled;
-        panel.querySelector('[name=key]').value = settings.key;
-        const drawer = panel.querySelector('#tba-settings');
-        const trigger = panel.querySelector('[data-action=settings]');
-        const title = drawer.querySelector('h2');
+        root.classList.toggle('tba-show-rules', drawer.querySelector('[name=show-rules]').checked);
         function closeSettings() {
             if (drawer.hidePopover) drawer.hidePopover();
             drawer.hidden = true;
@@ -329,16 +351,23 @@ function startBazaarAuto(win, doc) {
                 drawer.querySelector('[data-action=save-key]').click();
             }
         });
-        panel.querySelector('[name=enabled]').addEventListener('change', event => {
-            settings.enabled = event.target.checked;
-            try {saveSettings();reset();schedule();} catch {announce('This browser could not save the setting.');}
-        });
-        panel.querySelector('[data-action=save-key]').addEventListener('click', () => {
-            const key = panel.querySelector('[name=key]').value.trim();
+        drawer.querySelector('[data-action=save-key]').addEventListener('click', () => {
+            const key = drawer.querySelector('[name=key]').value.trim();
             if (!key) {text(drawer.querySelector('[data-role=key-status]'), 'Enter a Torn API key.');return;}
             settings = {...settings, key, ownId: 0};boot = null;bootError = '';reset();api.clear();
             try {saveSettings();text(drawer.querySelector('[data-role=key-status]'), '');closeSettings();schedule();}
-            catch {announce('Could not save your key. Check the script’s storage permissions.');}
+            catch {text(drawer.querySelector('[data-role=key-status]'), 'Could not save your key. Check the script’s storage permissions.');}
+        });
+    }
+    function mount(root) {
+        let panel = doc.getElementById('tba-panel');
+        if (panel) return panel;
+        panel = doc.createElement('section');panel.id = 'tba-panel';panel.setAttribute('aria-label', 'Bazaar Auto');
+        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.3.2</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
+        panel.querySelector('[name=enabled]').checked = settings.enabled;
+        panel.querySelector('[name=enabled]').addEventListener('change', event => {
+            settings.enabled = event.target.checked;
+            try {saveSettings();reset();schedule();} catch {announce('This browser could not save the setting.');}
         });
         panel.querySelector('[data-action=refresh]').addEventListener('click', () => {reset();api.clear();bootError = '';schedule();});
         const target = root.querySelector('.items-wrap, .bazaar-manage, form') || root;
@@ -460,8 +489,8 @@ function startBazaarAuto(win, doc) {
                     return;
                 }
                 if (!settings.key) {
-                    const trigger = doc.querySelector('#tba-panel [data-action=settings]');
-                    if (trigger.getAttribute('aria-expanded') === 'false') trigger.click();
+                    const trigger = settingsUI?.trigger;
+                    if (trigger?.getAttribute('aria-expanded') === 'false') trigger.click();
                     pick.checked = current > 0;
                     return;
                 }
@@ -587,7 +616,11 @@ function startBazaarAuto(win, doc) {
         announce(prefix + ' · ' + readyText + detail);
     }
     async function tick() {
-        const root = doc.querySelector('#bazaarRoot');
+        const root = win.location.pathname === '/bazaar.php' ? doc.querySelector('#bazaarRoot') : null;
+        if (root) mountSettings(root);
+        else if (settingsUI) {
+            settingsUI.trigger.remove(); settingsUI.drawer.remove(); settingsUI = null;
+        }
         void overview(root);
         if (!root || !mode()) {doc.getElementById('tba-panel')?.remove();return;}
         if (route !== win.location.href) {route = win.location.href;reset(true);rows = [];}
@@ -645,6 +678,7 @@ function startBazaarAuto(win, doc) {
         submitted = true;generation++;queued.clear();announce('Submitted to Torn. Check the confirmation and receipt.');
     }
     doc.addEventListener('click', guard, true);doc.addEventListener('submit', guard, true);
+    win.addEventListener('resize', schedule);
     win.addEventListener('hashchange', () => {route = '';queued.clear();schedule();});
     doc.addEventListener('visibilitychange', schedule);win.addEventListener('focus', schedule);win.addEventListener('blur', schedule);
     const observer = new win.MutationObserver(records => {
@@ -661,6 +695,6 @@ function startBazaarAuto(win, doc) {
     schedule();
 }
 
-const style = document.createElement('style');style.textContent = "#tba-panel, #tba-panel *, .tba-rule, .tba-rule * { box-sizing:border-box; }\n#tba-panel { width:100%; margin:8px 0; padding:10px 12px; border:1px solid #454a50; border-radius:7px; background:#262a2f; color:#e5e8ec; font:12px/1.45 Arial,sans-serif; }\n#tba-panel .tba-top { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }\n#tba-panel strong { color:#d8e9f5; font-size:14px; } #tba-panel small { color:#9faab4; font-size:10px; }\n#tba-panel label { display:inline-flex; gap:6px; align-items:center; }\n#tba-panel button { padding:5px 9px; border:1px solid #686d74; border-radius:5px; background:linear-gradient(#44494f,#2f3339); color:#f2f2f2; cursor:pointer; font:12px Arial,sans-serif; }\n#tba-panel p { margin:6px 0 0; overflow-wrap:anywhere; }\n#tba-panel .tba-help { color:#aab3bc; font-size:11px; }\n#tba-settings { position:fixed; z-index:2147483000; inset:80px auto auto 16px; margin:0; padding:0; width:min(460px,calc(100vw - 32px)); max-height:80vh; max-height:80dvh; display:flex; flex-direction:column; color-scheme:dark; background:#151c25; color:#eef4fb; border:1px solid #43546a; border-radius:14px; box-shadow:0 14px 40px #0008; font:13px/1.45 Arial,sans-serif; }\n#tba-settings header { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-bottom:1px solid #344150; }\n#tba-settings h2 { margin:0; color:#fff; font:bold 20px/1.3 Arial,sans-serif; }\n#tba-settings button { border-radius:7px; background:#263548; border-color:#50637b; color:#fff; min-height:34px; }\n#tba-settings [data-action=close-settings] { width:36px; font-size:20px; }\n#tba-settings .tba-settings-body { overflow:auto; overscroll-behavior:contain; padding:12px 14px; }\n#tba-settings details { margin:0 0 8px; padding:10px 12px; border:1px solid #344150; border-radius:8px; background:#1b2634; }\n#tba-settings summary { color:#eef4fb; font-weight:bold; cursor:pointer; }\n#tba-settings .tba-key-label { display:grid; gap:5px; margin:10px 0; }\n#tba-settings input[type=password] { width:100%; min-width:0; padding:8px; background:#101720; color:white; border:1px solid #50637b; border-radius:6px; }\n#tba-settings p { margin-top:10px; color:#b5c4d7; }\n#tba-settings .tba-option { display:flex; align-items:center; min-height:40px; }\n@media(max-width:759px) {\n    #tba-settings { inset:auto 0 0; width:100%; max-height:78dvh; border-radius:14px 14px 0 0; padding-bottom:env(safe-area-inset-bottom); }\n    #tba-settings input[type=password] { font-size:16px; }\n}\n#tba-panel input[type=checkbox] { accent-color:#87b8d9; }\n.tba-rule { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; margin:3px 0 3px 8px; color:#c7cdd3; font:11px/1.4 Arial,sans-serif; vertical-align:middle; }\n.tba-rule label { display:inline-flex; align-items:center; gap:4px; }\n.tba-rule select, .tba-rule input { min-height:25px; max-width:100%; padding:3px 5px; border:1px solid #626870; border-radius:4px; background:#24282d; color:#eceef1; font:11px Arial,sans-serif; }\n.tba-rule select { max-width:155px; } .tba-rule input { width:65px; }\n.tba-rule [hidden] { display:none!important; }\ninput[data-tba-state=ready] { outline:1px solid #72a88a; outline-offset:1px; }\ninput[data-tba-state=error] { outline:1px solid #d5a65d; outline-offset:1px; }\n#tba-panel :focus-visible, .tba-rule :focus-visible { outline:2px solid #9cc7e5; outline-offset:2px; }\n@media(max-width:480px) { #tba-panel { padding:8px; } #tba-panel .tba-top { gap:7px 10px; } .tba-rule { margin-left:4px; } }\n.tba-quick { display:inline-flex; align-items:center; gap:3px; margin-inline:4px; vertical-align:middle; }\n.tba-quick label, .tba-quick button { display:inline-flex; align-items:center; justify-content:center; min-width:28px; min-height:28px; cursor:pointer; }\n.tba-quick input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:#87b8d9; }\n.tba-quick button { padding:2px 6px; border:1px solid #686d74; border-radius:4px; background:#30353b; color:#f2f2f2; font:12px Arial,sans-serif; }\n.tba-quick :focus-visible { outline:2px solid #9cc7e5; outline-offset:1px; }\n#bazaarRoot:not(.tba-show-rules) .tba-rule, #tba-panel [hidden] { display:none!important; }\n\n#tba-overview {box-sizing:border-box;width:100%;margin:8px 0;padding:10px 12px;border:1px solid #454a50;border-radius:7px;background:#262a2f;color:#e5e8ec;font:13px/1.45 Arial,sans-serif;}\n#tba-overview strong {color:#d8e9f5;font-size:15px;}\n#tba-overview p {margin:3px 0 0;}\n";document.head.appendChild(style);
+const style = document.createElement('style');style.textContent = "#tba-panel, #tba-panel *, .tba-rule, .tba-rule * { box-sizing:border-box; }\n#tba-panel { width:100%; margin:8px 0; padding:10px 12px; border:1px solid #454a50; border-radius:7px; background:#262a2f; color:#e5e8ec; font:12px/1.45 Arial,sans-serif; }\n#tba-panel .tba-top { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }\n#tba-panel strong { color:#d8e9f5; font-size:14px; } #tba-panel small { color:#9faab4; font-size:10px; }\n#tba-panel label { display:inline-flex; gap:6px; align-items:center; }\n#tba-panel button { padding:5px 9px; border:1px solid #686d74; border-radius:5px; background:linear-gradient(#44494f,#2f3339); color:#f2f2f2; cursor:pointer; font:12px Arial,sans-serif; }\n#tba-panel p { margin:6px 0 0; overflow-wrap:anywhere; }\n#tba-panel .tba-help { color:#aab3bc; font-size:11px; }\n#tba-settings { position:fixed; z-index:2147483000; inset:80px auto auto 16px; margin:0; padding:0; width:min(460px,calc(100vw - 32px)); max-height:80vh; max-height:80dvh; display:flex; flex-direction:column; color-scheme:dark; background:#151c25; color:#eef4fb; border:1px solid #43546a; border-radius:14px; box-shadow:0 14px 40px #0008; font:13px/1.45 Arial,sans-serif; }\n#tba-settings header { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-bottom:1px solid #344150; }\n#tba-settings h2 { margin:0; color:#fff; font:bold 20px/1.3 Arial,sans-serif; }\n#tba-settings button { border-radius:7px; background:#263548; border-color:#50637b; color:#fff; min-height:34px; }\n#tba-settings [data-action=close-settings] { width:36px; font-size:20px; }\n#tba-settings .tba-settings-body { overflow:auto; overscroll-behavior:contain; padding:12px 14px; }\n#tba-settings details { margin:0 0 8px; padding:10px 12px; border:1px solid #344150; border-radius:8px; background:#1b2634; }\n#tba-settings summary { color:#eef4fb; font-weight:bold; cursor:pointer; }\n#tba-settings .tba-key-label { display:grid; gap:5px; margin:10px 0; }\n#tba-settings input[type=password] { width:100%; min-width:0; padding:8px; background:#101720; color:white; border:1px solid #50637b; border-radius:6px; }\n#tba-settings p { margin-top:10px; color:#b5c4d7; }\n#tba-settings .tba-option { display:flex; align-items:center; min-height:40px; }\n@media(max-width:759px) {\n    #tba-settings { inset:auto 0 0; width:100%; max-height:78dvh; border-radius:14px 14px 0 0; padding-bottom:env(safe-area-inset-bottom); }\n    #tba-settings input[type=password] { font-size:16px; }\n}\n#tba-panel input[type=checkbox] { accent-color:#87b8d9; }\n.tba-rule { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; margin:3px 0 3px 8px; color:#c7cdd3; font:11px/1.4 Arial,sans-serif; vertical-align:middle; }\n.tba-rule label { display:inline-flex; align-items:center; gap:4px; }\n.tba-rule select, .tba-rule input { min-height:25px; max-width:100%; padding:3px 5px; border:1px solid #626870; border-radius:4px; background:#24282d; color:#eceef1; font:11px Arial,sans-serif; }\n.tba-rule select { max-width:155px; } .tba-rule input { width:65px; }\n.tba-rule [hidden] { display:none!important; }\ninput[data-tba-state=ready] { outline:1px solid #72a88a; outline-offset:1px; }\ninput[data-tba-state=error] { outline:1px solid #d5a65d; outline-offset:1px; }\n#tba-panel :focus-visible, .tba-rule :focus-visible { outline:2px solid #9cc7e5; outline-offset:2px; }\n@media(max-width:480px) { #tba-panel { padding:8px; } #tba-panel .tba-top { gap:7px 10px; } .tba-rule { margin-left:4px; } }\n.tba-quick { display:inline-flex; align-items:center; gap:3px; margin-inline:4px; vertical-align:middle; }\n.tba-quick label, .tba-quick button { display:inline-flex; align-items:center; justify-content:center; min-width:28px; min-height:28px; cursor:pointer; }\n.tba-quick input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:#87b8d9; }\n.tba-quick button { padding:2px 6px; border:1px solid #686d74; border-radius:4px; background:#30353b; color:#f2f2f2; font:12px Arial,sans-serif; }\n.tba-quick :focus-visible { outline:2px solid #9cc7e5; outline-offset:1px; }\n#bazaarRoot:not(.tba-show-rules) .tba-rule, #tba-panel [hidden] { display:none!important; }\n\n#tba-overview {box-sizing:border-box;width:100%;margin:8px 0;padding:10px 12px;border:1px solid #454a50;border-radius:7px;background:#262a2f;color:#e5e8ec;font:13px/1.45 Arial,sans-serif;}\n#tba-overview strong {color:#d8e9f5;font-size:15px;}\n#tba-overview p {margin:3px 0 0;}\n\n#tba-settings-button { display:inline-grid; place-items:center; box-sizing:border-box; width:32px; height:32px; flex:none; padding:0; border:1px solid #536173; border-radius:6px; background:#262e39; color:#e4edf7; cursor:pointer; font:20px/1 Arial,sans-serif; }\n#tba-settings-button.tba-floating { position:fixed; right:12px; bottom:max(8px,env(safe-area-inset-bottom)); width:42px; height:42px; z-index:2147482999; }\n#tba-settings[hidden] { display:none; }\n#tba-settings, #tba-settings * { box-sizing:border-box; }\n";document.head.appendChild(style);
 startBazaarAuto(window, document);
 })();

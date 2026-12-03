@@ -27,5 +27,14 @@ module.exports = async function testOverview(browser, mobile) {
     await page.getByText('Your bazaar is empty.').waitFor();
     await page.evaluate(()=>{history.replaceState(null,'','?userId=99#/'); window.dispatchEvent(new Event('hashchange'));});
     await panel.waitFor({state:'detached'});
+    const trigger = page.getByRole('button', {name:'Bazaar settings', exact:true});
+    await trigger.click();
+    await page.getByRole('button', {name:'Close settings'}).click();
+    await page.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<aside id="chatRoot"><button id="notes_panel_button">Notes</button></aside>'));
+    await page.waitForSelector('#chatRoot > #tba-settings-button');
+    assert.equal(await trigger.count(), 1);
+    await page.evaluate(()=>{history.pushState(null,'','/item.php'); window.dispatchEvent(new Event('hashchange'));});
+    await trigger.waitFor({state:'detached'});
+    assert.equal(await page.locator('#tba-settings').count(),0);
     await page.close();
 };

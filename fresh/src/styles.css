@@ -42,3 +42,8 @@ input[data-tba-state=error] { outline:1px solid #d5a65d; outline-offset:1px; }
 #tba-overview {box-sizing:border-box;width:100%;margin:8px 0;padding:10px 12px;border:1px solid #454a50;border-radius:7px;background:#262a2f;color:#e5e8ec;font:13px/1.45 Arial,sans-serif;}
 #tba-overview strong {color:#d8e9f5;font-size:15px;}
 #tba-overview p {margin:3px 0 0;}
+
+#tba-settings-button { display:inline-grid; place-items:center; box-sizing:border-box; width:32px; height:32px; flex:none; padding:0; border:1px solid #536173; border-radius:6px; background:#262e39; color:#e4edf7; cursor:pointer; font:20px/1 Arial,sans-serif; }
+#tba-settings-button.tba-floating { position:fixed; right:12px; bottom:max(8px,env(safe-area-inset-bottom)); width:42px; height:42px; z-index:2147482999; }
+#tba-settings[hidden] { display:none; }
+#tba-settings, #tba-settings * { box-sizing:border-box; }

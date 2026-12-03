@@ -22,7 +22,7 @@ function startBazaarAuto(win, doc) {
     let route = '', generation = 0, submitted = false, lastInteraction = 0, scheduled = false, writing = 0;
     let rows = [], states = new WeakMap(), fieldItems = new WeakMap(), manualQty = new WeakSet(), manualPrice = new WeakSet();
     const prices = new Map(), errors = new Map(), running = new Map();let queued = new Map();
-    const owned = '#tba-overview, #tba-panel, .tba-rule, .tba-quick';
+    const owned = '#tba-settings-button, #tba-settings, #tba-overview, #tba-panel, .tba-rule, .tba-quick';
     const mode = () => /^#\/?(add|manage)(?:[/?&]|$)/i.exec(win.location.hash)?.[1]?.toLowerCase() || '';
     const foreground = () => !doc.hidden && doc.visibilityState === 'visible' && doc.hasFocus();
     const active = () => settings.enabled && !submitted && !!mode() && foreground() && lastInteraction > 0 && Date.now() - lastInteraction < 60000;
@@ -44,12 +44,34 @@ function startBazaarAuto(win, doc) {
         generation++;submitted = false;queued.clear();prices.clear();errors.clear();states = new WeakMap();
         if (clearManual) {manualQty = new WeakSet();manualPrice = new WeakSet();}
     }
-    function mount(root) {
-        let panel = doc.getElementById('tba-panel');
-        if (panel) return panel;
-        panel = doc.createElement('section');panel.id = 'tba-panel';panel.setAttribute('aria-label', 'Bazaar Auto');
-        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.3.1</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><button type="button" data-action="settings" aria-controls="tba-settings" aria-expanded="false">Settings</button></div>
-            <section id="tba-settings" popover="manual" hidden aria-labelledby="tba-settings-title">
+    let settingsUI;
+    function placeSettings(trigger) {
+        const anchor = ['notes_panel_button', 'people_panel_button'].map(id => doc.getElementById(id))
+            .find(el => el && el.getBoundingClientRect().width && el.getBoundingClientRect().height);
+        const parent = anchor?.parentElement || doc.body;
+        const classes = anchor ? anchor.className + ' tba-docked' : 'tba-floating';
+        if (trigger.className !== classes) trigger.className = classes;
+        const rect = anchor?.getBoundingClientRect();
+        const width = rect ? Math.max(24, Math.min(44, rect.width)) + 'px' : '';
+        const height = rect ? Math.max(24, Math.min(44, rect.height)) + 'px' : '';
+        if (trigger.style.width !== width) trigger.style.width = width;
+        if (trigger.style.height !== height) trigger.style.height = height;
+        if (trigger.parentElement !== parent) parent.appendChild(trigger);
+    }
+    function mountSettings(root) {
+        if (settingsUI?.root === root && settingsUI.drawer.isConnected) {
+            placeSettings(settingsUI.trigger); return;
+        }
+        settingsUI?.trigger.remove();
+        settingsUI?.drawer.remove();
+        const trigger = doc.createElement('button');
+        trigger.type = 'button'; trigger.id = 'tba-settings-button'; trigger.dataset.action = 'settings';
+        trigger.title = 'Bazaar settings'; trigger.textContent = '⚙';
+        trigger.setAttribute('aria-label', 'Bazaar settings');
+        trigger.setAttribute('aria-expanded', 'false'); trigger.setAttribute('aria-controls', 'tba-settings');
+        placeSettings(trigger);
+        const template = doc.createElement('template');
+        template.innerHTML = `<section id="tba-settings" popover="manual" hidden aria-labelledby="tba-settings-title">
                 <header><h2 id="tba-settings-title" tabindex="-1">Bazaar settings</h2><button type="button" data-action="close-settings" aria-label="Close settings">×</button></header>
                 <div class="tba-settings-body">
                     <details open><summary>API key and pricing</summary>
@@ -61,19 +83,19 @@ function startBazaarAuto(win, doc) {
                         <label class="tba-option"><input type="checkbox" name="show-rules"> Show saved stock rules on each row</label><span data-role="stock-status" role="status"></span>
                     </details>
                 </div>
-            </section><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
-        panel.querySelector('[name=show-rules]').checked = !!read('tba_show_rules', true);
-        panel.querySelector('[name=show-rules]').addEventListener('change', event => {
+            </section>`;
+        const drawer = template.content.firstElementChild;
+        doc.body.appendChild(drawer);
+        settingsUI = {trigger, drawer, root};
+        const title = drawer.querySelector('h2');
+        drawer.querySelector('[name=key]').value = settings.key;
+        drawer.querySelector('[name=show-rules]').checked = !!read('tba_show_rules', true);
+        drawer.querySelector('[name=show-rules]').addEventListener('change', event => {
             root.classList.toggle('tba-show-rules', event.target.checked);
             try {win.localStorage.setItem('tba_show_rules', JSON.stringify(event.target.checked));}
-            catch {text(panel.querySelector('[data-role=stock-status]'), 'This setting applies only to this visit.');}
+            catch {text(drawer.querySelector('[data-role=stock-status]'), 'This setting applies only to this visit.');}
         });
-        root.classList.toggle('tba-show-rules', panel.querySelector('[name=show-rules]').checked);
-        panel.querySelector('[name=enabled]').checked = settings.enabled;
-        panel.querySelector('[name=key]').value = settings.key;
-        const drawer = panel.querySelector('#tba-settings');
-        const trigger = panel.querySelector('[data-action=settings]');
-        const title = drawer.querySelector('h2');
+        root.classList.toggle('tba-show-rules', drawer.querySelector('[name=show-rules]').checked);
         function closeSettings() {
             if (drawer.hidePopover) drawer.hidePopover();
             drawer.hidden = true;
@@ -101,16 +123,23 @@ function startBazaarAuto(win, doc) {
                 drawer.querySelector('[data-action=save-key]').click();
             }
         });
-        panel.querySelector('[name=enabled]').addEventListener('change', event => {
-            settings.enabled = event.target.checked;
-            try {saveSettings();reset();schedule();} catch {announce('This browser could not save the setting.');}
-        });
-        panel.querySelector('[data-action=save-key]').addEventListener('click', () => {
-            const key = panel.querySelector('[name=key]').value.trim();
+        drawer.querySelector('[data-action=save-key]').addEventListener('click', () => {
+            const key = drawer.querySelector('[name=key]').value.trim();
             if (!key) {text(drawer.querySelector('[data-role=key-status]'), 'Enter a Torn API key.');return;}
             settings = {...settings, key, ownId: 0};boot = null;bootError = '';reset();api.clear();
             try {saveSettings();text(drawer.querySelector('[data-role=key-status]'), '');closeSettings();schedule();}
-            catch {announce('Could not save your key. Check the script’s storage permissions.');}
+            catch {text(drawer.querySelector('[data-role=key-status]'), 'Could not save your key. Check the script’s storage permissions.');}
+        });
+    }
+    function mount(root) {
+        let panel = doc.getElementById('tba-panel');
+        if (panel) return panel;
+        panel = doc.createElement('section');panel.id = 'tba-panel';panel.setAttribute('aria-label', 'Bazaar Auto');
+        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.3.2</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
+        panel.querySelector('[name=enabled]').checked = settings.enabled;
+        panel.querySelector('[name=enabled]').addEventListener('change', event => {
+            settings.enabled = event.target.checked;
+            try {saveSettings();reset();schedule();} catch {announce('This browser could not save the setting.');}
         });
         panel.querySelector('[data-action=refresh]').addEventListener('click', () => {reset();api.clear();bootError = '';schedule();});
         const target = root.querySelector('.items-wrap, .bazaar-manage, form') || root;
@@ -232,8 +261,8 @@ function startBazaarAuto(win, doc) {
                     return;
                 }
                 if (!settings.key) {
-                    const trigger = doc.querySelector('#tba-panel [data-action=settings]');
-                    if (trigger.getAttribute('aria-expanded') === 'false') trigger.click();
+                    const trigger = settingsUI?.trigger;
+                    if (trigger?.getAttribute('aria-expanded') === 'false') trigger.click();
                     pick.checked = current > 0;
                     return;
                 }
@@ -359,7 +388,11 @@ function startBazaarAuto(win, doc) {
         announce(prefix + ' · ' + readyText + detail);
     }
     async function tick() {
-        const root = doc.querySelector('#bazaarRoot');
+        const root = win.location.pathname === '/bazaar.php' ? doc.querySelector('#bazaarRoot') : null;
+        if (root) mountSettings(root);
+        else if (settingsUI) {
+            settingsUI.trigger.remove(); settingsUI.drawer.remove(); settingsUI = null;
+        }
         void overview(root);
         if (!root || !mode()) {doc.getElementById('tba-panel')?.remove();return;}
         if (route !== win.location.href) {route = win.location.href;reset(true);rows = [];}
@@ -417,6 +450,7 @@ function startBazaarAuto(win, doc) {
         submitted = true;generation++;queued.clear();announce('Submitted to Torn. Check the confirmation and receipt.');
     }
     doc.addEventListener('click', guard, true);doc.addEventListener('submit', guard, true);
+    win.addEventListener('resize', schedule);
     win.addEventListener('hashchange', () => {route = '';queued.clear();schedule();});
     doc.addEventListener('visibilitychange', schedule);win.addEventListener('focus', schedule);win.addEventListener('blur', schedule);
     const observer = new win.MutationObserver(records => {
