@@ -19,7 +19,7 @@ const BazaarModel = (() => {
             return quantity;
         });
     }
-    function price(data, item, ownId) {
+    function price(data, item, ownId, {undercut = 1, floor = 0} = {}) {
         if (!ownId) throw Error('Could not verify your player ID. Check your API key.');
         if (!Array.isArray(data?.listings) || (data.item_id !== undefined && Number(data.item_id) !== Number(item.id)))
             throw Error('Weav3r returned an unexpected response. Your existing price was kept.');
@@ -29,7 +29,10 @@ const BazaarModel = (() => {
                 Number(listing.quantity ?? listing.amount ?? 1) > 0;
         });
         if (!candidates.length) throw Error('No listings from other sellers on Weav3r. Enter a price manually.');
-        return Math.max(1, integer(item.sell_price), Math.min(...candidates.map(listing => Number(listing.price))) - 1);
+        const market = integer(item.market_value);
+        if (floor && !market) throw Error('Market value unavailable for loss protection. Enter a manual price.');
+        return Math.max(1, integer(item.sell_price), Math.ceil(market * floor / 100),
+            Math.min(...candidates.map(listing => Number(listing.price))) - undercut);
     }
     return {integer, cleanName, rule, allocate, price};
 })();

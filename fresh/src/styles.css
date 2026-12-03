@@ -66,3 +66,9 @@ input[data-tba-state=error] { outline:1px solid #d5a65d; outline-offset:1px; }
 #tba-settings-button.tba-floating { position:fixed; right:12px; bottom:max(8px,env(safe-area-inset-bottom)); width:42px; height:42px; z-index:2147482999; }
 #tba-settings[hidden] { display:none; }
 #tba-settings, #tba-settings * { box-sizing:border-box; }
+
+#tba-settings .tba-pref { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; }
+#tba-settings .tba-pref input { width:7em; max-width:40%; padding:6px; border:1px solid #536767; border-radius:7px; background:#192325; color:#e4f2ee; }
+[data-tba-outlier="Above market"] [data-testid="name"]::after { content:"Above market"; color:#edbd80; }
+[data-tba-outlier="Below market"] [data-testid="name"]::after { content:"Below market"; color:#9edacb; }
+[data-tba-outlier] [data-testid="name"]::after { display:inline-block; margin-inline-start:5px; font:600 10px/1.2 Arial,sans-serif; }

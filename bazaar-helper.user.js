@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Questionably Legal Bazaar Helper PC & PDA
 // @namespace    SlightlyLegal.Torn.Bazaar
-// @version      8.3.3
+// @version      8.4.0
 // @description  Automatic Bazaar prices and remembered Add quantities / stock reserves.
 // @author       Miklas
 // @license      MIT
@@ -39,7 +39,7 @@ const BazaarModel = (() => {
             return quantity;
         });
     }
-    function price(data, item, ownId) {
+    function price(data, item, ownId, {undercut = 1, floor = 0} = {}) {
         if (!ownId) throw Error('Could not verify your player ID. Check your API key.');
         if (!Array.isArray(data?.listings) || (data.item_id !== undefined && Number(data.item_id) !== Number(item.id)))
             throw Error('Weav3r returned an unexpected response. Your existing price was kept.');
@@ -49,7 +49,10 @@ const BazaarModel = (() => {
                 Number(listing.quantity ?? listing.amount ?? 1) > 0;
         });
         if (!candidates.length) throw Error('No listings from other sellers on Weav3r. Enter a price manually.');
-        return Math.max(1, integer(item.sell_price), Math.min(...candidates.map(listing => Number(listing.price))) - 1);
+        const market = integer(item.market_value);
+        if (floor && !market) throw Error('Market value unavailable for loss protection. Enter a manual price.');
+        return Math.max(1, integer(item.sell_price), Math.ceil(market * floor / 100),
+            Math.min(...candidates.map(listing => Number(listing.price))) - undercut);
     }
     return {integer, cleanName, rule, allocate, price};
 })();
@@ -136,7 +139,7 @@ function createBazaarApi({active, key, now = Date.now, sleep = ms => new Promise
 }
 
 // Inventory overview for the owner’s shop.
-function createBazaarOverview(win, doc) {
+function createBazaarOverview(win, doc, preferences) {
     const format = new Intl.NumberFormat('en-US');
     let panel;
     function ownerShop(root) {
@@ -154,7 +157,8 @@ function createBazaarOverview(win, doc) {
             const rate = price?.querySelector('[class*="rates___"]');
             const percent = parseFloat(rate?.textContent);
             const direction = rate?.matches('[class*="high___"]') ? 1 : rate?.matches('[class*="low___"]') ? -1 : 0;
-            return {price: BazaarModel.integer(price?.firstChild?.nodeValue),
+            const id = Number(row.querySelector('img[src*="/items/"]')?.getAttribute('src')?.match(/\/items\/(\d+)\//)?.[1]);
+            return {id, row, price: BazaarModel.integer(price?.firstChild?.nodeValue),
                 quantity: BazaarModel.integer(row.querySelector('[data-testid="amount-value"]')?.textContent),
                 deviation: direction ? direction * percent : percent === 0 ? 0 : NaN};
         });
@@ -174,7 +178,7 @@ function createBazaarOverview(win, doc) {
             if (Array.isArray(rows) && rows.every(row => Array.isArray(row?.rowItems))) {
                 const items = rows.flatMap(row => row.rowItems);
                 if (items.every(item => item && 'price' in item && 'amount' in item)) {
-                    return items.map(item => ({price: item.price, quantity: item.amount, market_price: item.averagePrice}));
+                    return items.map(item => ({id: item.itemId, price: item.price, quantity: item.amount, market_price: item.averagePrice}));
                 }
                 return null;
             }
@@ -183,18 +187,33 @@ function createBazaarOverview(win, doc) {
         return null;
     }
 
+    function deviation(price, market) {
+        return market > 0 ? (price - market) * 100 / market : NaN;
+    }
+
     function render(root) {
         const snapshot = gridItems(root);
-        const items = snapshot || loadedItems(root);
+        const {range, highlight} = preferences();
+        const loaded = loadedItems(root);
+        const items = snapshot || loaded;
+        const references = new Map((snapshot || []).map(item => [item.id, item.market_price]));
+        for (const item of loaded) {
+            const reference = references.get(item.id);
+            const delta = references.has(item.id) ? deviation(item.price, reference) : item.deviation;
+            const label = delta > range ? 'Above market' : delta < -range ? 'Below market' : '';
+            if (highlight && label) {
+                if (item.row.dataset.tbaOutlier !== label) item.row.dataset.tbaOutlier = label;
+            } else if (item.row.hasAttribute('data-tba-outlier')) delete item.row.dataset.tbaOutlier;
+        }
         let value = 0n, over = 0, under = 0, compared = 0, missing = 0;
         for (const item of items) {
             if (!Number.isSafeInteger(item.price) || item.price <= 0 || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) { missing++; continue; }
             value += BigInt(item.price) * BigInt(item.quantity);
-            const delta = snapshot ? item.market_price > 0 ? (item.price - item.market_price) * 100 / item.market_price : NaN : item.deviation;
+            const delta = snapshot ? deviation(item.price, item.market_price) : item.deviation;
             if (!Number.isFinite(delta)) continue;
             compared++;
-            if (delta > 5) over++;
-            if (delta < -5) under++;
+            if (delta > range) over++;
+            if (delta < -range) under++;
         }
         const total = snapshot && !missing;
         const filtered = root.querySelector('[data-testid="search-bar"] input[type="text"]')?.value.trim();
@@ -202,7 +221,7 @@ function createBazaarOverview(win, doc) {
         const headline = title + ' · $' + format.format(value);
         let note = compared ? over > compared / 2 ? 'Most listings are above market.' : under > compared / 2 ? 'Most listings are below market.' :
             compared - under - over > compared / 2 ? 'Most listings are near market.' : 'Pricing is mixed.' : '';
-        if (compared) note += ' ' + over + ' above · ' + under + ' below · ' + (compared - over - under) + ' within 5% of Torn market value.';
+        if (compared) note += ' ' + over + ' above · ' + under + ' below · ' + (compared - over - under) + ' within ' + range + '% of Torn market value.';
         else note = snapshot && !items.length ? (filtered ? 'No matching listings.' : 'Your bazaar is empty.') : 'No market comparisons available.';
         if (items.length > compared) note += ' ' + (items.length - compared) + ' unassessed.';
         if (!snapshot) note += ' Based on the rows currently loaded on screen.';
@@ -213,6 +232,7 @@ function createBazaarOverview(win, doc) {
 
     return function overview(root) {
         if (!ownerShop(root)) {
+            if (panel) doc.querySelectorAll('[data-tba-outlier]').forEach(row => delete row.dataset.tbaOutlier);
             panel?.remove(); panel = null;
             return;
         }
@@ -245,6 +265,12 @@ function startBazaarAuto(win, doc) {
             saveSettings();
         }
     }
+    const numericPreferences = {undercut: [1, Number.MAX_SAFE_INTEGER], floor: [90, 100], range: [5, 100]};
+    for (const [name, [fallback, max]] of Object.entries(numericPreferences)) {
+        const value = stored?.[name];
+        settings[name] = Number.isSafeInteger(value) && value >= 0 && value <= max ? value : fallback;
+    }
+    settings.highlight = stored?.highlight !== false;
     let rules = read(RULES, {});if (typeof rules !== 'object' || Array.isArray(rules)) rules = {};
     let catalogue = null, byName = new Map(), byId = new Map(), boot = null, bootToken = null, bootError = '';
     let route = '', generation = 0, submitted = false, lastInteraction = 0, scheduled = false, writing = 0;
@@ -255,7 +281,7 @@ function startBazaarAuto(win, doc) {
     const foreground = () => !doc.hidden && doc.visibilityState === 'visible' && doc.hasFocus();
     const active = () => settings.enabled && !submitted && !!mode() && foreground() && lastInteraction > 0 && Date.now() - lastInteraction < 60000;
     const api = createBazaarApi({active, key: () => settings.key});
-    const overview = createBazaarOverview(win, doc);
+    const overview = createBazaarOverview(win, doc, () => settings);
     const text = (el, value) => {if (el && el.textContent !== value) el.textContent = value;};
     const number = input => integer(input?.value);
     const quantityOf = row => row.quantity ? number(row.quantity) : row.choice?.checked ? 1 : 0;
@@ -308,11 +334,17 @@ function startBazaarAuto(win, doc) {
         const template = doc.createElement('template');
         template.innerHTML = `<section id="tba-settings" popover="manual" hidden aria-labelledby="tba-settings-title">
                 <header><h2 id="tba-settings-title" tabindex="-1">Bazaar settings</h2><button type="button" data-action="close-settings" aria-label="Close settings">×</button></header>
-                <div class="tba-settings-body">
+                <div class="tba-settings-body"><span role="status" data-role="pref-status"></span>
                     <details open><summary>API key and pricing</summary>
                         <label class="tba-key-label">Torn API key<input name="key" type="password" autocomplete="off" spellcheck="false" aria-label="Torn API key"></label>
                         <button type="button" data-action="save-key">Save key</button><span data-role="key-status" role="status"></span>
-                        <p>Prices are $1 below the cheapest other seller on Weav3r, with the Torn shop sell price as the minimum. Your key is sent only to the Torn API.</p>
+                        <label class="tba-pref">Undercut amount ($)<input type="number" name="undercut" min="0" step="1" required></label>
+                        <label class="tba-pref">Minimum market price (%)<input type="number" name="floor" min="0" max="100" step="1" required></label>
+                        <p>Set undercut to 0 to match the cheapest other seller. Loss protection sets a floor for automatic prices using Torn market value. Set the floor to 0 to switch it off. Your purchase cost is unknown.</p>
+                    </details>
+                    <details open><summary>Your bazaar</summary>
+                        <label class="tba-pref">Price comparison range (±%)<input type="number" name="range" min="0" max="100" step="1" required></label>
+                        <label class="tba-option"><input type="checkbox" name="highlight"> Highlight price outliers</label>
                     </details>
                     <details open><summary>Add items</summary>
                         <label class="tba-option"><input type="checkbox" name="show-rules"> Show saved stock rules on each row</label><span data-role="stock-status" role="status"></span>
@@ -323,6 +355,30 @@ function startBazaarAuto(win, doc) {
         doc.body.appendChild(drawer);
         settingsUI = {trigger, drawer, root};
         const title = drawer.querySelector('h2');
+        for (const name of [...Object.keys(numericPreferences), 'highlight']) {
+            const field = drawer.querySelector('[name="' + name + '"]');
+            const checkbox = field.type === 'checkbox';
+            function restore() {
+                if (checkbox) field.checked = settings[name];
+                else field.value = settings[name];
+            }
+            restore();
+            field.addEventListener('change', () => {
+                const value = checkbox ? field.checked : field.valueAsNumber;
+                if (!checkbox && (!field.checkValidity() || !Number.isSafeInteger(value))) {
+                    field.reportValidity(); restore(); return;
+                }
+                const previous = settings[name];
+                settings[name] = value;
+                try {saveSettings();} catch {
+                    settings[name] = previous; restore();
+                    text(drawer.querySelector('[data-role=pref-status]'), 'Could not save your preference.'); return;
+                }
+                text(drawer.querySelector('[data-role=pref-status]'), '');
+                if (name === 'undercut' || name === 'floor') reset();
+                schedule();
+            });
+        }
         drawer.querySelector('[name=key]').value = settings.key;
         drawer.querySelector('[name=show-rules]').checked = !!read('tba_show_rules', true);
         drawer.querySelector('[name=show-rules]').addEventListener('change', event => {
@@ -370,7 +426,7 @@ function startBazaarAuto(win, doc) {
         let panel = doc.getElementById('tba-panel');
         if (panel) return panel;
         panel = doc.createElement('section');panel.id = 'tba-panel';panel.setAttribute('aria-label', 'Bazaar Auto');
-        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.3.3</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
+        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.4.0</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
         panel.querySelector('[name=enabled]').checked = settings.enabled;
         panel.querySelector('[name=enabled]').addEventListener('change', event => {
             settings.enabled = event.target.checked;
@@ -582,7 +638,7 @@ function startBazaarAuto(win, doc) {
             const [id, job] = queued.entries().next().value;queued.delete(id);running.set(id, job);
             api.market(id).then(data => {
                 if (job.generation !== generation) return;
-                const price = BazaarModel.price(data, job.item, settings.ownId);
+                const price = BazaarModel.price(data, job.item, settings.ownId, settings);
                 prices.set(id, price);
             }).catch(error => {if (job.generation === generation && active()) errors.set(id, error.message);})
                 .finally(() => {if (running.get(id) === job) running.delete(id);schedule();});
@@ -702,6 +758,6 @@ function startBazaarAuto(win, doc) {
     schedule();
 }
 
-const style = document.createElement('style');style.textContent = "#tba-panel, #tba-panel *, .tba-rule, .tba-rule * { box-sizing:border-box; }\n#tba-panel { width:100%; margin:8px 0; padding:10px 12px; border:1px solid #454a50; border-radius:7px; background:#262a2f; color:#e5e8ec; font:12px/1.45 Arial,sans-serif; }\n#tba-panel .tba-top { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }\n#tba-panel strong { color:#d8e9f5; font-size:14px; } #tba-panel small { color:#9faab4; font-size:10px; }\n#tba-panel label { display:inline-flex; gap:6px; align-items:center; }\n#tba-panel button, #tba-settings button, .tba-quick button {\n    appearance:none; padding:5px 11px; min-height:30px; border:1px solid #536767; border-radius:8px;\n    background:#293938; color:#e4f2ee; box-shadow:none; text-shadow:none; cursor:pointer; font:600 12px/1.2 Arial,sans-serif;\n}\n#tba-settings [data-action=save-key] { background:#a1dbca; color:#142922; border-color:#a1dbca; }\n#tba-panel p { margin:6px 0 0; overflow-wrap:anywhere; }\n#tba-panel .tba-help { color:#aab3bc; font-size:11px; }\n#tba-settings { position:fixed; z-index:2147483000; inset:80px auto auto 16px; margin:0; padding:0; width:min(460px,calc(100vw - 32px)); max-height:80vh; max-height:80dvh; display:flex; flex-direction:column; color-scheme:dark; background:#151c25; color:#eef4fb; border:1px solid #43546a; border-radius:14px; box-shadow:0 14px 40px #0008; font:13px/1.45 Arial,sans-serif; }\n#tba-settings header { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-bottom:1px solid #344150; }\n#tba-settings h2 { margin:0; color:#fff; font:bold 20px/1.3 Arial,sans-serif; }\n#tba-settings button { min-height:34px; }\n#tba-settings [data-action=close-settings] { width:36px; padding:0; font-size:20px; }\n#tba-settings .tba-settings-body { overflow:auto; overscroll-behavior:contain; padding:12px 14px; }\n#tba-settings details { margin:0 0 8px; padding:10px 12px; border:1px solid #344150; border-radius:8px; background:#1b2634; }\n#tba-settings summary { color:#eef4fb; font-weight:bold; cursor:pointer; }\n#tba-settings .tba-key-label { display:grid; gap:5px; margin:10px 0; }\n#tba-settings input[type=password] { width:100%; min-width:0; padding:8px; background:#101720; color:white; border:1px solid #50637b; border-radius:6px; }\n#tba-settings p { margin-top:10px; color:#b5c4d7; }\n#tba-settings .tba-option { display:flex; align-items:center; gap:8px; min-height:40px; }\n@media(max-width:759px) {\n    #tba-settings { inset:auto 0 0; width:100%; max-height:78dvh; border-radius:14px 14px 0 0; padding-bottom:env(safe-area-inset-bottom); }\n    #tba-settings input[type=password] { font-size:16px; }\n}\n#tba-panel input[type=checkbox], #tba-settings input[type=checkbox], .tba-quick input[type=checkbox] {\n    appearance:none; box-sizing:border-box; display:inline-grid; place-content:center; flex:none;\n    width:18px; height:18px; margin:0; border:1.5px solid #859795; border-radius:5px; background:#192325; cursor:pointer;\n}\n:is(#tba-panel, #tba-settings, .tba-quick) input[type=checkbox]:checked { background:#a1dbca; border-color:#a1dbca; }\n:is(#tba-panel, #tba-settings, .tba-quick) input[type=checkbox]:checked::after {\n    content:\"\"; width:8px; height:4px; border:solid #142922; border-width:0 0 2px 2px; transform:translateY(-1px) rotate(-45deg);\n}\n@media (forced-colors:active) {\n    :is(#tba-panel, #tba-settings, .tba-quick) input[type=checkbox] { appearance:auto; }\n    :is(#tba-panel, #tba-settings, .tba-quick) input[type=checkbox]::after { display:none; }\n}\n.tba-rule { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; margin:3px 0 3px 8px; color:#c7cdd3; font:11px/1.4 Arial,sans-serif; vertical-align:middle; }\n.tba-rule label { display:inline-flex; align-items:center; gap:4px; }\n.tba-rule select, .tba-rule input { min-height:25px; max-width:100%; padding:3px 5px; border:1px solid #526061; border-radius:7px; background:#222d30; color-scheme:dark; color:#eceef1; font:11px Arial,sans-serif; }\n.tba-rule select { max-width:155px; } .tba-rule input { width:65px; }\n.tba-rule [hidden] { display:none!important; }\ninput[data-tba-state=ready] { outline:1px solid #72a88a; outline-offset:1px; }\ninput[data-tba-state=error] { outline:1px solid #d5a65d; outline-offset:1px; }\n#tba-settings-button:focus-visible, #tba-panel :focus-visible, #tba-settings :focus-visible, .tba-quick :focus-visible, .tba-rule :focus-visible { outline:2px solid #9cc7e5; outline-offset:2px; }\n@media(max-width:480px) { #tba-panel { padding:8px; } #tba-panel .tba-top { gap:7px 10px; } .tba-rule { margin-left:4px; } }\n.tba-quick { display:inline-flex; align-items:center; gap:3px; margin-inline:4px; vertical-align:middle; }\n.tba-quick label, .tba-quick button { display:inline-flex; align-items:center; justify-content:center; min-width:28px; min-height:28px; cursor:pointer; }\n.tba-quick button { min-width:36px; padding:3px 8px; }\n@media (hover:hover) {\n    :is(#tba-panel, #tba-settings, .tba-quick) button:hover, #tba-settings-button:hover { border-color:#a1dbca; }\n}\n@media (pointer:coarse) {\n    .tba-quick label, .tba-quick button, #tba-panel button, #tba-panel label { min-height:36px; }\n}\n#bazaarRoot:not(.tba-show-rules) .tba-rule, #tba-panel [hidden] { display:none!important; }\n\n#tba-overview {box-sizing:border-box;width:100%;margin:8px 0;padding:10px 12px;border:1px solid #454a50;border-radius:7px;background:#262a2f;color:#e5e8ec;font:13px/1.45 Arial,sans-serif;}\n#tba-overview strong {color:#d8e9f5;font-size:15px;}\n#tba-overview p {margin:3px 0 0;}\n\n#tba-settings-button { display:inline-grid; place-items:center; box-sizing:border-box; width:32px; height:32px; flex:none; padding:0; border:1px solid #536173; border-radius:6px; background:#262e39; color:#e4edf7; cursor:pointer; font:20px/1 Arial,sans-serif; }\n#tba-settings-button.tba-floating { position:fixed; right:12px; bottom:max(8px,env(safe-area-inset-bottom)); width:42px; height:42px; z-index:2147482999; }\n#tba-settings[hidden] { display:none; }\n#tba-settings, #tba-settings * { box-sizing:border-box; }\n";document.head.appendChild(style);
+const style = document.createElement('style');style.textContent = "#tba-panel, #tba-panel *, .tba-rule, .tba-rule * { box-sizing:border-box; }\n#tba-panel { width:100%; margin:8px 0; padding:10px 12px; border:1px solid #454a50; border-radius:7px; background:#262a2f; color:#e5e8ec; font:12px/1.45 Arial,sans-serif; }\n#tba-panel .tba-top { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }\n#tba-panel strong { color:#d8e9f5; font-size:14px; } #tba-panel small { color:#9faab4; font-size:10px; }\n#tba-panel label { display:inline-flex; gap:6px; align-items:center; }\n#tba-panel button, #tba-settings button, .tba-quick button {\n    appearance:none; padding:5px 11px; min-height:30px; border:1px solid #536767; border-radius:8px;\n    background:#293938; color:#e4f2ee; box-shadow:none; text-shadow:none; cursor:pointer; font:600 12px/1.2 Arial,sans-serif;\n}\n#tba-settings [data-action=save-key] { background:#a1dbca; color:#142922; border-color:#a1dbca; }\n#tba-panel p { margin:6px 0 0; overflow-wrap:anywhere; }\n#tba-panel .tba-help { color:#aab3bc; font-size:11px; }\n#tba-settings { position:fixed; z-index:2147483000; inset:80px auto auto 16px; margin:0; padding:0; width:min(460px,calc(100vw - 32px)); max-height:80vh; max-height:80dvh; display:flex; flex-direction:column; color-scheme:dark; background:#151c25; color:#eef4fb; border:1px solid #43546a; border-radius:14px; box-shadow:0 14px 40px #0008; font:13px/1.45 Arial,sans-serif; }\n#tba-settings header { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-bottom:1px solid #344150; }\n#tba-settings h2 { margin:0; color:#fff; font:bold 20px/1.3 Arial,sans-serif; }\n#tba-settings button { min-height:34px; }\n#tba-settings [data-action=close-settings] { width:36px; padding:0; font-size:20px; }\n#tba-settings .tba-settings-body { overflow:auto; overscroll-behavior:contain; padding:12px 14px; }\n#tba-settings details { margin:0 0 8px; padding:10px 12px; border:1px solid #344150; border-radius:8px; background:#1b2634; }\n#tba-settings summary { color:#eef4fb; font-weight:bold; cursor:pointer; }\n#tba-settings .tba-key-label { display:grid; gap:5px; margin:10px 0; }\n#tba-settings input[type=password] { width:100%; min-width:0; padding:8px; background:#101720; color:white; border:1px solid #50637b; border-radius:6px; }\n#tba-settings p { margin-top:10px; color:#b5c4d7; }\n#tba-settings .tba-option { display:flex; align-items:center; gap:8px; min-height:40px; }\n@media(max-width:759px) {\n    #tba-settings { inset:auto 0 0; width:100%; max-height:78dvh; border-radius:14px 14px 0 0; padding-bottom:env(safe-area-inset-bottom); }\n    #tba-settings input[type=password] { font-size:16px; }\n}\n#tba-panel input[type=checkbox], #tba-settings input[type=checkbox], .tba-quick input[type=checkbox] {\n    appearance:none; box-sizing:border-box; display:inline-grid; place-content:center; flex:none;\n    width:18px; height:18px; margin:0; border:1.5px solid #859795; border-radius:5px; background:#192325; cursor:pointer;\n}\n:is(#tba-panel, #tba-settings, .tba-quick) input[type=checkbox]:checked { background:#a1dbca; border-color:#a1dbca; }\n:is(#tba-panel, #tba-settings, .tba-quick) input[type=checkbox]:checked::after {\n    content:\"\"; width:8px; height:4px; border:solid #142922; border-width:0 0 2px 2px; transform:translateY(-1px) rotate(-45deg);\n}\n@media (forced-colors:active) {\n    :is(#tba-panel, #tba-settings, .tba-quick) input[type=checkbox] { appearance:auto; }\n    :is(#tba-panel, #tba-settings, .tba-quick) input[type=checkbox]::after { display:none; }\n}\n.tba-rule { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; margin:3px 0 3px 8px; color:#c7cdd3; font:11px/1.4 Arial,sans-serif; vertical-align:middle; }\n.tba-rule label { display:inline-flex; align-items:center; gap:4px; }\n.tba-rule select, .tba-rule input { min-height:25px; max-width:100%; padding:3px 5px; border:1px solid #526061; border-radius:7px; background:#222d30; color-scheme:dark; color:#eceef1; font:11px Arial,sans-serif; }\n.tba-rule select { max-width:155px; } .tba-rule input { width:65px; }\n.tba-rule [hidden] { display:none!important; }\ninput[data-tba-state=ready] { outline:1px solid #72a88a; outline-offset:1px; }\ninput[data-tba-state=error] { outline:1px solid #d5a65d; outline-offset:1px; }\n#tba-settings-button:focus-visible, #tba-panel :focus-visible, #tba-settings :focus-visible, .tba-quick :focus-visible, .tba-rule :focus-visible { outline:2px solid #9cc7e5; outline-offset:2px; }\n@media(max-width:480px) { #tba-panel { padding:8px; } #tba-panel .tba-top { gap:7px 10px; } .tba-rule { margin-left:4px; } }\n.tba-quick { display:inline-flex; align-items:center; gap:3px; margin-inline:4px; vertical-align:middle; }\n.tba-quick label, .tba-quick button { display:inline-flex; align-items:center; justify-content:center; min-width:28px; min-height:28px; cursor:pointer; }\n.tba-quick button { min-width:36px; padding:3px 8px; }\n@media (hover:hover) {\n    :is(#tba-panel, #tba-settings, .tba-quick) button:hover, #tba-settings-button:hover { border-color:#a1dbca; }\n}\n@media (pointer:coarse) {\n    .tba-quick label, .tba-quick button, #tba-panel button, #tba-panel label { min-height:36px; }\n}\n#bazaarRoot:not(.tba-show-rules) .tba-rule, #tba-panel [hidden] { display:none!important; }\n\n#tba-overview {box-sizing:border-box;width:100%;margin:8px 0;padding:10px 12px;border:1px solid #454a50;border-radius:7px;background:#262a2f;color:#e5e8ec;font:13px/1.45 Arial,sans-serif;}\n#tba-overview strong {color:#d8e9f5;font-size:15px;}\n#tba-overview p {margin:3px 0 0;}\n\n#tba-settings-button { display:inline-grid; place-items:center; box-sizing:border-box; width:32px; height:32px; flex:none; padding:0; border:1px solid #536173; border-radius:6px; background:#262e39; color:#e4edf7; cursor:pointer; font:20px/1 Arial,sans-serif; }\n#tba-settings-button.tba-floating { position:fixed; right:12px; bottom:max(8px,env(safe-area-inset-bottom)); width:42px; height:42px; z-index:2147482999; }\n#tba-settings[hidden] { display:none; }\n#tba-settings, #tba-settings * { box-sizing:border-box; }\n\n#tba-settings .tba-pref { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; }\n#tba-settings .tba-pref input { width:7em; max-width:40%; padding:6px; border:1px solid #536767; border-radius:7px; background:#192325; color:#e4f2ee; }\n[data-tba-outlier=\"Above market\"] [data-testid=\"name\"]::after { content:\"Above market\"; color:#edbd80; }\n[data-tba-outlier=\"Below market\"] [data-testid=\"name\"]::after { content:\"Below market\"; color:#9edacb; }\n[data-tba-outlier] [data-testid=\"name\"]::after { display:inline-block; margin-inline-start:5px; font:600 10px/1.2 Arial,sans-serif; }\n";document.head.appendChild(style);
 startBazaarAuto(window, document);
 })();

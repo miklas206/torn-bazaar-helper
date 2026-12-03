@@ -30,3 +30,10 @@ test('read only whole quantities and normalize native name suffixes', () => {
     assert.equal(model.integer('1,234'),1234);assert.equal(model.integer('1.5'),0);assert.equal(model.integer('-5'),0);
     assert.equal(model.cleanName('Bag of Bon Bons ×117'),'bag of bon bons');
 });
+test('matching, undercut and loss protection', () => {
+    const data = {listings:[{player_id:456,price:200}]}, item = {market_value:301};
+    assert.equal(model.price(data,item,123,{undercut:0,floor:0}),200);
+    assert.equal(model.price(data,item,123,{undercut:25,floor:0}),175);
+    assert.equal(model.price(data,item,123,{undercut:25,floor:90}),271);
+    assert.throws(()=>model.price(data,{},123,{floor:90}),/Market value unavailable/);
+});

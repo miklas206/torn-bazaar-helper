@@ -17,6 +17,12 @@ function startBazaarAuto(win, doc) {
             saveSettings();
         }
     }
+    const numericPreferences = {undercut: [1, Number.MAX_SAFE_INTEGER], floor: [90, 100], range: [5, 100]};
+    for (const [name, [fallback, max]] of Object.entries(numericPreferences)) {
+        const value = stored?.[name];
+        settings[name] = Number.isSafeInteger(value) && value >= 0 && value <= max ? value : fallback;
+    }
+    settings.highlight = stored?.highlight !== false;
     let rules = read(RULES, {});if (typeof rules !== 'object' || Array.isArray(rules)) rules = {};
     let catalogue = null, byName = new Map(), byId = new Map(), boot = null, bootToken = null, bootError = '';
     let route = '', generation = 0, submitted = false, lastInteraction = 0, scheduled = false, writing = 0;
@@ -27,7 +33,7 @@ function startBazaarAuto(win, doc) {
     const foreground = () => !doc.hidden && doc.visibilityState === 'visible' && doc.hasFocus();
     const active = () => settings.enabled && !submitted && !!mode() && foreground() && lastInteraction > 0 && Date.now() - lastInteraction < 60000;
     const api = createBazaarApi({active, key: () => settings.key});
-    const overview = createBazaarOverview(win, doc);
+    const overview = createBazaarOverview(win, doc, () => settings);
     const text = (el, value) => {if (el && el.textContent !== value) el.textContent = value;};
     const number = input => integer(input?.value);
     const quantityOf = row => row.quantity ? number(row.quantity) : row.choice?.checked ? 1 : 0;
@@ -80,11 +86,17 @@ function startBazaarAuto(win, doc) {
         const template = doc.createElement('template');
         template.innerHTML = `<section id="tba-settings" popover="manual" hidden aria-labelledby="tba-settings-title">
                 <header><h2 id="tba-settings-title" tabindex="-1">Bazaar settings</h2><button type="button" data-action="close-settings" aria-label="Close settings">×</button></header>
-                <div class="tba-settings-body">
+                <div class="tba-settings-body"><span role="status" data-role="pref-status"></span>
                     <details open><summary>API key and pricing</summary>
                         <label class="tba-key-label">Torn API key<input name="key" type="password" autocomplete="off" spellcheck="false" aria-label="Torn API key"></label>
                         <button type="button" data-action="save-key">Save key</button><span data-role="key-status" role="status"></span>
-                        <p>Prices are $1 below the cheapest other seller on Weav3r, with the Torn shop sell price as the minimum. Your key is sent only to the Torn API.</p>
+                        <label class="tba-pref">Undercut amount ($)<input type="number" name="undercut" min="0" step="1" required></label>
+                        <label class="tba-pref">Minimum market price (%)<input type="number" name="floor" min="0" max="100" step="1" required></label>
+                        <p>Set undercut to 0 to match the cheapest other seller. Loss protection sets a floor for automatic prices using Torn market value. Set the floor to 0 to switch it off. Your purchase cost is unknown.</p>
+                    </details>
+                    <details open><summary>Your bazaar</summary>
+                        <label class="tba-pref">Price comparison range (±%)<input type="number" name="range" min="0" max="100" step="1" required></label>
+                        <label class="tba-option"><input type="checkbox" name="highlight"> Highlight price outliers</label>
                     </details>
                     <details open><summary>Add items</summary>
                         <label class="tba-option"><input type="checkbox" name="show-rules"> Show saved stock rules on each row</label><span data-role="stock-status" role="status"></span>
@@ -95,6 +107,30 @@ function startBazaarAuto(win, doc) {
         doc.body.appendChild(drawer);
         settingsUI = {trigger, drawer, root};
         const title = drawer.querySelector('h2');
+        for (const name of [...Object.keys(numericPreferences), 'highlight']) {
+            const field = drawer.querySelector('[name="' + name + '"]');
+            const checkbox = field.type === 'checkbox';
+            function restore() {
+                if (checkbox) field.checked = settings[name];
+                else field.value = settings[name];
+            }
+            restore();
+            field.addEventListener('change', () => {
+                const value = checkbox ? field.checked : field.valueAsNumber;
+                if (!checkbox && (!field.checkValidity() || !Number.isSafeInteger(value))) {
+                    field.reportValidity(); restore(); return;
+                }
+                const previous = settings[name];
+                settings[name] = value;
+                try {saveSettings();} catch {
+                    settings[name] = previous; restore();
+                    text(drawer.querySelector('[data-role=pref-status]'), 'Could not save your preference.'); return;
+                }
+                text(drawer.querySelector('[data-role=pref-status]'), '');
+                if (name === 'undercut' || name === 'floor') reset();
+                schedule();
+            });
+        }
         drawer.querySelector('[name=key]').value = settings.key;
         drawer.querySelector('[name=show-rules]').checked = !!read('tba_show_rules', true);
         drawer.querySelector('[name=show-rules]').addEventListener('change', event => {
@@ -142,7 +178,7 @@ function startBazaarAuto(win, doc) {
         let panel = doc.getElementById('tba-panel');
         if (panel) return panel;
         panel = doc.createElement('section');panel.id = 'tba-panel';panel.setAttribute('aria-label', 'Bazaar Auto');
-        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.3.3</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
+        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.4.0</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
         panel.querySelector('[name=enabled]').checked = settings.enabled;
         panel.querySelector('[name=enabled]').addEventListener('change', event => {
             settings.enabled = event.target.checked;
@@ -354,7 +390,7 @@ function startBazaarAuto(win, doc) {
             const [id, job] = queued.entries().next().value;queued.delete(id);running.set(id, job);
             api.market(id).then(data => {
                 if (job.generation !== generation) return;
-                const price = BazaarModel.price(data, job.item, settings.ownId);
+                const price = BazaarModel.price(data, job.item, settings.ownId, settings);
                 prices.set(id, price);
             }).catch(error => {if (job.generation === generation && active()) errors.set(id, error.message);})
                 .finally(() => {if (running.get(id) === job) running.delete(id);schedule();});

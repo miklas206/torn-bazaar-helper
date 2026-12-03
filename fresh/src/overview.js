@@ -1,5 +1,5 @@
 // Inventory overview for the owner’s shop.
-function createBazaarOverview(win, doc) {
+function createBazaarOverview(win, doc, preferences) {
     const format = new Intl.NumberFormat('en-US');
     let panel;
     function ownerShop(root) {
@@ -17,7 +17,8 @@ function createBazaarOverview(win, doc) {
             const rate = price?.querySelector('[class*="rates___"]');
             const percent = parseFloat(rate?.textContent);
             const direction = rate?.matches('[class*="high___"]') ? 1 : rate?.matches('[class*="low___"]') ? -1 : 0;
-            return {price: BazaarModel.integer(price?.firstChild?.nodeValue),
+            const id = Number(row.querySelector('img[src*="/items/"]')?.getAttribute('src')?.match(/\/items\/(\d+)\//)?.[1]);
+            return {id, row, price: BazaarModel.integer(price?.firstChild?.nodeValue),
                 quantity: BazaarModel.integer(row.querySelector('[data-testid="amount-value"]')?.textContent),
                 deviation: direction ? direction * percent : percent === 0 ? 0 : NaN};
         });
@@ -37,7 +38,7 @@ function createBazaarOverview(win, doc) {
             if (Array.isArray(rows) && rows.every(row => Array.isArray(row?.rowItems))) {
                 const items = rows.flatMap(row => row.rowItems);
                 if (items.every(item => item && 'price' in item && 'amount' in item)) {
-                    return items.map(item => ({price: item.price, quantity: item.amount, market_price: item.averagePrice}));
+                    return items.map(item => ({id: item.itemId, price: item.price, quantity: item.amount, market_price: item.averagePrice}));
                 }
                 return null;
             }
@@ -46,18 +47,33 @@ function createBazaarOverview(win, doc) {
         return null;
     }
 
+    function deviation(price, market) {
+        return market > 0 ? (price - market) * 100 / market : NaN;
+    }
+
     function render(root) {
         const snapshot = gridItems(root);
-        const items = snapshot || loadedItems(root);
+        const {range, highlight} = preferences();
+        const loaded = loadedItems(root);
+        const items = snapshot || loaded;
+        const references = new Map((snapshot || []).map(item => [item.id, item.market_price]));
+        for (const item of loaded) {
+            const reference = references.get(item.id);
+            const delta = references.has(item.id) ? deviation(item.price, reference) : item.deviation;
+            const label = delta > range ? 'Above market' : delta < -range ? 'Below market' : '';
+            if (highlight && label) {
+                if (item.row.dataset.tbaOutlier !== label) item.row.dataset.tbaOutlier = label;
+            } else if (item.row.hasAttribute('data-tba-outlier')) delete item.row.dataset.tbaOutlier;
+        }
         let value = 0n, over = 0, under = 0, compared = 0, missing = 0;
         for (const item of items) {
             if (!Number.isSafeInteger(item.price) || item.price <= 0 || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) { missing++; continue; }
             value += BigInt(item.price) * BigInt(item.quantity);
-            const delta = snapshot ? item.market_price > 0 ? (item.price - item.market_price) * 100 / item.market_price : NaN : item.deviation;
+            const delta = snapshot ? deviation(item.price, item.market_price) : item.deviation;
             if (!Number.isFinite(delta)) continue;
             compared++;
-            if (delta > 5) over++;
-            if (delta < -5) under++;
+            if (delta > range) over++;
+            if (delta < -range) under++;
         }
         const total = snapshot && !missing;
         const filtered = root.querySelector('[data-testid="search-bar"] input[type="text"]')?.value.trim();
@@ -65,7 +81,7 @@ function createBazaarOverview(win, doc) {
         const headline = title + ' · $' + format.format(value);
         let note = compared ? over > compared / 2 ? 'Most listings are above market.' : under > compared / 2 ? 'Most listings are below market.' :
             compared - under - over > compared / 2 ? 'Most listings are near market.' : 'Pricing is mixed.' : '';
-        if (compared) note += ' ' + over + ' above · ' + under + ' below · ' + (compared - over - under) + ' within 5% of Torn market value.';
+        if (compared) note += ' ' + over + ' above · ' + under + ' below · ' + (compared - over - under) + ' within ' + range + '% of Torn market value.';
         else note = snapshot && !items.length ? (filtered ? 'No matching listings.' : 'Your bazaar is empty.') : 'No market comparisons available.';
         if (items.length > compared) note += ' ' + (items.length - compared) + ' unassessed.';
         if (!snapshot) note += ' Based on the rows currently loaded on screen.';
@@ -76,6 +92,7 @@ function createBazaarOverview(win, doc) {
 
     return function overview(root) {
         if (!ownerShop(root)) {
+            if (panel) doc.querySelectorAll('[data-tba-outlier]').forEach(row => delete row.dataset.tbaOutlier);
             panel?.remove(); panel = null;
             return;
         }

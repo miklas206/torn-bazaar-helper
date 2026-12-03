@@ -4,7 +4,7 @@ Install or update the [published script](https://greasyfork.org/en/scripts/58079
 
 ## Pricing
 
-The suggested price is $1 below the cheapest other seller on Weav3r. The minimum is the larger of $1 and the Torn shop sell price. Listings without an identifiable seller and your own listings are excluded. The suggestion does not account for your purchase cost or Item Market prices.
+The default undercut is $1 below the cheapest other seller on Weav3r. Set it to $0 to match. Loss protection defaults to 90% of Torn market value, rounded up to the next dollar. The shop sell price and $1 are also minimums. Set the percentage to 0 to disable market-based protection. If a market value is missing while protection is on, enter a manual price. Listings without an identifiable seller and your own listings are excluded. You can override automatic prices manually. The helper does not know your purchase costs.
 
 Manage prices the loaded items. Add requests prices for selected items. **Refresh prices** requests new suggestions while preserving your manual edits. If a source fails or no eligible seller is available, the helper keeps the existing value and lets you enter a price. Check the form and press Torn’s own **Add to Bazaar** or **Save changes** when ready.
 
@@ -44,4 +44,4 @@ npm run test:browser
 
 ## Your bazaar
 
-The shop overview shows the asking value of the stock in Torn’s shop grid, including off-screen rows. Searching the shop shows the value of the filtered stock. The comparison counts listings whose asking price differs from Torn market value by more than 5%. Listings without a reference price are shown as unassessed. If the full grid is unavailable, the panel labels the currently loaded rows as a subtotal. No key is required.
+The shop overview shows the asking value of the stock in Torn’s shop grid, including off-screen rows. Searching the shop shows the value of the filtered stock. The comparison counts listings whose asking price differs from Torn market value by more than your comparison range (default ±5%). Highlight price outliers labels these listings in the grid and is on by default. Listings without a reference price are shown as unassessed. If the full grid is unavailable, the panel labels the currently loaded rows as a subtotal. No key is required.

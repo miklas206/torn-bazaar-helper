@@ -135,6 +135,14 @@ async function manageScenario(browser,mobile){
     assert.equal(await page.locator('#p2').inputValue(),'1,234');assert.equal(await page.locator('#p3').inputValue(),'3,000');
     await page.locator('#p2').evaluate(el=>{el.closest('[class*="item___"]').querySelector('.t-overflow').textContent='Xanax';el.value='1,000';});
     await page.waitForFunction(()=>document.querySelector('#p2').value==='999');
+    await page.getByRole('button',{name:'Bazaar settings',exact:true}).click();
+    const undercut = page.getByLabel('Undercut amount');
+    await undercut.fill('500'); await undercut.press('Tab');
+    await page.waitForFunction(()=>document.querySelector('#p1a').value==='900');
+    const floor = page.getByLabel('Minimum market price');
+    await floor.fill('80'); await floor.press('Tab');
+    await page.waitForFunction(()=>document.querySelector('#p1a').value==='800');
+    await page.getByRole('button',{name:'Close settings'}).click();
     await page.locator('#native-save').click();await page.waitForTimeout(100);assert.equal(f.posts.length,1);
     await page.screenshot({path:path.join(__dirname,`artifacts/manage-${mobile?'pda':'pc'}.png`),fullPage:true});assert.deepEqual(f.errors,[]);
     await f.context.close();console.log('PASS '+(mobile?'PDA':'PC')+' Manage: automatic prices, own seller excluded, early manual edits, failed source, refresh, single native save');

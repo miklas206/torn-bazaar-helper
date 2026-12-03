@@ -19,6 +19,14 @@ module.exports = async function testOverview(browser, mobile) {
     }, listings);
     await page.waitForFunction(()=>document.querySelector('#tba-overview').textContent.includes('$1,980'));
     assert.match(await panel.innerText(), /1 above · 1 below · 1 within 5%.*1 unassessed/);
+    await page.getByRole('button',{name:'Bazaar settings',exact:true}).click();
+    const range = page.getByLabel('Price comparison range');
+    await range.fill('10'); await range.press('Tab');
+    await page.waitForFunction(()=>document.querySelector('#tba-overview').textContent.includes('1 above · 0 below · 2 within 10%'));
+    assert.equal(await page.locator('[data-tba-outlier="Above market"]').count(),1);
+    await page.getByLabel('Highlight price outliers').uncheck();
+    await page.locator('[data-tba-outlier]').waitFor({state:'detached'});
+    await page.getByRole('button',{name:'Close settings'}).click();
     await page.evaluate(()=>{
         const grid = document.querySelector('[data-testid=bazaar-items]');
         grid.__reactFiber$test.memoizedProps.rows = [];
