@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parent
 header = """// ==UserScript==
 // @name         Questionably Legal Bazaar Helper PC & PDA
 // @namespace    SlightlyLegal.Torn.Bazaar
-// @version      8.2.0
+// @version      8.3.0
 // @description  Automatic Bazaar prices and remembered Add quantities / stock reserves.
 // @author       Miklas
 // @license      MIT
@@ -21,7 +21,7 @@ header = """// ==UserScript==
 // @run-at       document-idle
 // ==/UserScript==
 """
-parts = [(ROOT / "src" / name).read_text() for name in ("model.js", "api.js", "app.js")]
+parts = [(ROOT / "src" / name).read_text() for name in ("model.js", "api.js", "overview.js", "app.js")]
 style = json.dumps((ROOT / "src/styles.css").read_text(), ensure_ascii=False)
 bundle = header + "\n(() => {\n'use strict';\n" + "\n".join(parts) + f"\nconst style = document.createElement('style');style.textContent = {style};document.head.appendChild(style);\nstartBazaarAuto(window, document);\n}})();\n"
 (ROOT.parent / "bazaar-helper.user.js").write_text(bundle)

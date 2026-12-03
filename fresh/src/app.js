@@ -22,11 +22,14 @@ function startBazaarAuto(win, doc) {
     let route = '', generation = 0, submitted = false, lastInteraction = 0, scheduled = false, writing = 0;
     let rows = [], states = new WeakMap(), fieldItems = new WeakMap(), manualQty = new WeakSet(), manualPrice = new WeakSet();
     const prices = new Map(), errors = new Map(), running = new Map();let queued = new Map();
-    const owned = '#tba-panel, .tba-rule, .tba-quick';
+    const owned = '#tba-overview, #tba-panel, .tba-rule, .tba-quick';
     const mode = () => /^#\/?(add|manage)(?:[/?&]|$)/i.exec(win.location.hash)?.[1]?.toLowerCase() || '';
     const foreground = () => !doc.hidden && doc.visibilityState === 'visible' && doc.hasFocus();
     const active = () => settings.enabled && !submitted && !!mode() && foreground() && lastInteraction > 0 && Date.now() - lastInteraction < 60000;
-    const api = createBazaarApi({active, key: () => settings.key});
+    const overviewActive = () => !mode() && foreground() && lastInteraction > 0 && Date.now() - lastInteraction < 60000 &&
+        /^#?\/?$/.test(win.location.hash) && !!doc.querySelector('#bazaarRoot a[href="#/manage"]');
+    const api = createBazaarApi({active, overviewActive, key: () => settings.key});
+    const overview = createBazaarOverview(win, doc, {api, key: () => settings.key, active: overviewActive});
     const text = (el, value) => {if (el && el.textContent !== value) el.textContent = value;};
     const number = input => integer(input?.value);
     const quantityOf = row => row.quantity ? number(row.quantity) : row.choice?.checked ? 1 : 0;
@@ -47,7 +50,7 @@ function startBazaarAuto(win, doc) {
         let panel = doc.getElementById('tba-panel');
         if (panel) return panel;
         panel = doc.createElement('section');panel.id = 'tba-panel';panel.setAttribute('aria-label', 'Bazaar Auto');
-        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.2.0</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><button type="button" data-action="settings" aria-controls="tba-settings" aria-expanded="false">Settings</button></div>
+        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.3.0</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><button type="button" data-action="settings" aria-controls="tba-settings" aria-expanded="false">Settings</button></div>
             <section id="tba-settings" popover="manual" hidden aria-labelledby="tba-settings-title">
                 <header><h2 id="tba-settings-title" tabindex="-1">Bazaar settings</h2><button type="button" data-action="close-settings" aria-label="Close settings">×</button></header>
                 <div class="tba-settings-body">
@@ -359,6 +362,7 @@ function startBazaarAuto(win, doc) {
     }
     async function tick() {
         const root = doc.querySelector('#bazaarRoot');
+        void overview(root);
         if (!root || !mode()) {doc.getElementById('tba-panel')?.remove();return;}
         if (route !== win.location.href) {route = win.location.href;reset(true);rows = [];}
         const panel = mount(root);

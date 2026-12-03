@@ -41,3 +41,7 @@ npx playwright install chromium
 npm test
 npm run test:browser
 ```
+
+## Your bazaar
+
+The shop overview shows the asking value of all listed units using Torn's user/bazaar API. Interact with your shop to load it, or use **Refresh value** after a stock change. The full inventory requires a key with Bazaar access. Without it, the panel labels the currently loaded rows as a subtotal. The comparison counts listings whose asking price differs from Torn market value by more than 5%. Listings without a reference price are shown as unassessed.

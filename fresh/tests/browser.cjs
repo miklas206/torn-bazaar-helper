@@ -176,4 +176,5 @@ async function pauseScenario(browser){
         assert.equal(await upgrade.page.locator('[name=enabled]').isChecked(),false);
         assert.equal(await upgrade.page.evaluate(()=>window.tornCalls.length),0);
         await upgrade.context.close();
+        await require('./overview.cjs')(browser,mobile);
         await installScenario(browser,mobile);await addScenario(browser,mobile);await manageScenario(browser,mobile);}await pauseScenario(browser);}finally{await browser.close();}})().catch(error=>{console.error(error);process.exitCode=1;});
