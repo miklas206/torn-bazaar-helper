@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Questionably Legal Bazaar Helper PC & PDA
 // @namespace    SlightlyLegal.Torn.Bazaar
-// @version      8.3.0
+// @version      8.3.1
 // @description  Automatic Bazaar prices and remembered Add quantities / stock reserves.
 // @author       Miklas
 // @license      MIT
@@ -55,7 +55,7 @@ const BazaarModel = (() => {
 })();
 
 /* Only these two public API services can be requested. No Torn page requests. */
-function createBazaarApi({active, overviewActive = active, key, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms))}) {
+function createBazaarApi({active, key, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms))}) {
     const pending = new Map(), cached = new Map(), queues = new Map(), sent = new Map(), cooling = new Map(), rejected = new Set();
     function bridge(url) {
         if (typeof GM_xmlhttpRequest === 'function') return new Promise((resolve, reject) => {
@@ -92,10 +92,10 @@ function createBazaarApi({active, overviewActive = active, key, now = Date.now, 
             return bridge(url);
         }
     }
-    function request(url, allowed = active) {
+    function request(url) {
         const parsed = new URL(url), official = parsed.hostname === 'api.torn.com';
         if (parsed.protocol !== 'https:' || parsed.port || parsed.username || parsed.password ||
-            !(official && (/^\/(torn|user)\/$/.test(parsed.pathname) || parsed.pathname === '/v2/user/bazaar') ||
+            !(official && /^\/(torn|user)\/$/.test(parsed.pathname) ||
               parsed.hostname === 'weav3r.dev' && /^\/api\/marketplace\/\d+$/.test(parsed.pathname) && !parsed.search))
             return Promise.reject(Error('This address is not a supported pricing API.'));
         const credential = official ? parsed.searchParams.get('key') : '';
@@ -105,12 +105,12 @@ function createBazaarApi({active, overviewActive = active, key, now = Date.now, 
         if (hit && now() < hit.until) return Promise.resolve(hit.data);
         if (pending.has(url)) return pending.get(url);
         const task = (queues.get(budget) || Promise.resolve()).then(async () => {
-            if (!allowed()) throw Error('Pricing is paused. Interact with the Bazaar page to resume.');
+            if (!active()) throw Error('Pricing is paused. Interact with the Bazaar page to resume.');
             if (rejected.has(credential)) throw Error('Torn rejected the API key. Save a new key.');
             if (now() < (cooling.get(budget) || 0)) throw Error('API rate limit reached. Wait one minute and select Refresh prices.');
             const wait = Math.max(0, (sent.get(budget) ?? -Infinity) + (official ? 2100 : 1100) - now());
             if (wait) await sleep(wait);
-            if (!allowed()) throw Error('Pricing is paused. Interact with the Bazaar page to resume.');
+            if (!active()) throw Error('Pricing is paused. Interact with the Bazaar page to resume.');
             sent.set(budget, now());
             const data = await transport(url, official);
             if (data?.error) {
@@ -130,17 +130,15 @@ function createBazaarApi({active, overviewActive = active, key, now = Date.now, 
         return task;
     }
     const torn = (section, selection) => request('https://api.torn.com/' + section + '/?selections=' + selection + '&key=' + encodeURIComponent(key()) + '&comment=BazaarAuto');
-    const bazaarUrl = () => 'https://api.torn.com/v2/user/bazaar?cat=All&key=' + encodeURIComponent(key()) + '&comment=BazaarAuto';
-    return {bazaar: () => request(bazaarUrl(), overviewActive), clearBazaar: () => cached.delete(bazaarUrl()),
-        items: () => torn('torn', 'items'), profile: () => torn('user', 'profile'),
+    return {items: () => torn('torn', 'items'), profile: () => torn('user', 'profile'),
         market: id => request('https://weav3r.dev/api/marketplace/' + BazaarModel.integer(id)),
         clear: () => cached.clear()};
 }
 
-// Torn virtualizes the shop grid. Only the unfiltered API inventory is a full total.
-function createBazaarOverview(win, doc, {api, key, active}) {
+// Inventory overview for the owner’s shop.
+function createBazaarOverview(win, doc) {
     const format = new Intl.NumberFormat('en-US');
-    let panel, snapshot, failure, loading = false;
+    let panel;
     function ownerShop(root) {
         if (!root || !/^#?\/?$/.test(win.location.hash) ||
             !root.querySelector('a[href="#/manage"]') || !root.querySelector('a[href="#/add"]')) return false;
@@ -162,7 +160,31 @@ function createBazaarOverview(win, doc, {api, key, active}) {
         });
     }
 
+    // Read only the rows passed to Torn's virtual list. Its DOM contains just
+    // the viewport. If Torn changes its renderer, use the labelled subtotal.
+    function gridItems(root) {
+        const grid = root.querySelector('[data-testid="bazaar-items"]');
+        if (!grid) return null;
+        let fiber = grid[Object.keys(grid).find(name => name.startsWith('__reactFiber$'))];
+        let tree = fiber;
+        while (tree?.return) tree = tree.return;
+        if (tree?.stateNode?.current && tree.stateNode.current !== tree) fiber = fiber.alternate;
+        while (fiber) {
+            const rows = fiber.memoizedProps?.rows;
+            if (Array.isArray(rows) && rows.every(row => Array.isArray(row?.rowItems))) {
+                const items = rows.flatMap(row => row.rowItems);
+                if (items.every(item => item && 'price' in item && 'amount' in item)) {
+                    return items.map(item => ({price: item.price, quantity: item.amount, market_price: item.averagePrice}));
+                }
+                return null;
+            }
+            fiber = fiber.return;
+        }
+        return null;
+    }
+
     function render(root) {
+        const snapshot = gridItems(root);
         const items = snapshot || loadedItems(root);
         let value = 0n, over = 0, under = 0, compared = 0, missing = 0;
         for (const item of items) {
@@ -175,48 +197,32 @@ function createBazaarOverview(win, doc, {api, key, active}) {
             if (delta < -5) under++;
         }
         const total = snapshot && !missing;
-        const title = total ? 'Bazaar value at your prices' : snapshot ? 'Subtotal for priced stock' : 'Loaded stock subtotal';
+        const filtered = root.querySelector('[data-testid="search-bar"] input[type="text"]')?.value.trim();
+        const title = filtered && total ? 'Filtered stock at your prices' : total ? 'Bazaar value at your prices' : snapshot ? 'Subtotal for priced stock' : 'Loaded stock subtotal';
         const headline = title + ' · $' + format.format(value);
         let note = compared ? over > compared / 2 ? 'Most listings are above market.' : under > compared / 2 ? 'Most listings are below market.' :
             compared - under - over > compared / 2 ? 'Most listings are near market.' : 'Pricing is mixed.' : '';
         if (compared) note += ' ' + over + ' above · ' + under + ' below · ' + (compared - over - under) + ' within 5% of Torn market value.';
-        else note = snapshot && !items.length ? 'Your bazaar is empty.' : 'No market comparisons available.';
+        else note = snapshot && !items.length ? (filtered ? 'No matching listings.' : 'Your bazaar is empty.') : 'No market comparisons available.';
         if (items.length > compared) note += ' ' + (items.length - compared) + ' unassessed.';
-        if (!snapshot) note += ' ' + (failure || (!key() ? 'Save a Bazaar-enabled API key in Settings for the full total.' : loading ? 'Loading full inventory…' : 'Interact with the page to load the full inventory.'));
+        if (!snapshot) note += ' Based on the rows currently loaded on screen.';
         for (const [el, str] of [[panel.querySelector('strong'), headline], [panel.querySelector('p'), note]]) {
             if (el.textContent !== str) el.textContent = str;
         }
     }
 
-    return async function overview(root) {
+    return function overview(root) {
         if (!ownerShop(root)) {
-            panel?.remove(); panel = null; snapshot = null; failure = ''; loading = false;
+            panel?.remove(); panel = null;
             return;
         }
         if (!panel?.isConnected) {
             panel = doc.createElement('section'); panel.id = 'tba-overview';
-            panel.innerHTML = '<strong></strong><button type="button">Refresh value</button><p></p>';
-            panel.querySelector('button').addEventListener('click', () => {
-                if (loading) return;
-                snapshot = null; failure = ''; api.clearBazaar(); void overview(root);
-            });
+            panel.innerHTML = '<strong></strong><p></p>';
             const search = root.querySelector('[data-testid="search-bar"]');
             if (search) search.before(panel); else root.prepend(panel);
         }
         render(root);
-        if (snapshot || failure || loading || !key() || !active()) return;
-        loading = true;
-        const target = panel;
-        try {
-            const data = await api.bazaar();
-            if (target !== panel || !ownerShop(root)) return;
-            if (!Array.isArray(data?.bazaar?.items) || data._metadata?.links?.next) throw Error();
-            snapshot = data.bazaar.items;
-        } catch {
-            if (target === panel) failure = 'Full inventory unavailable. Check your key’s Bazaar access and refresh to retry.';
-        } finally {
-            if (target === panel) { loading = false; if (ownerShop(root)) render(root); }
-        }
     };
 }
 
@@ -248,10 +254,8 @@ function startBazaarAuto(win, doc) {
     const mode = () => /^#\/?(add|manage)(?:[/?&]|$)/i.exec(win.location.hash)?.[1]?.toLowerCase() || '';
     const foreground = () => !doc.hidden && doc.visibilityState === 'visible' && doc.hasFocus();
     const active = () => settings.enabled && !submitted && !!mode() && foreground() && lastInteraction > 0 && Date.now() - lastInteraction < 60000;
-    const overviewActive = () => !mode() && foreground() && lastInteraction > 0 && Date.now() - lastInteraction < 60000 &&
-        /^#?\/?$/.test(win.location.hash) && !!doc.querySelector('#bazaarRoot a[href="#/manage"]');
-    const api = createBazaarApi({active, overviewActive, key: () => settings.key});
-    const overview = createBazaarOverview(win, doc, {api, key: () => settings.key, active: overviewActive});
+    const api = createBazaarApi({active, key: () => settings.key});
+    const overview = createBazaarOverview(win, doc);
     const text = (el, value) => {if (el && el.textContent !== value) el.textContent = value;};
     const number = input => integer(input?.value);
     const quantityOf = row => row.quantity ? number(row.quantity) : row.choice?.checked ? 1 : 0;
@@ -272,7 +276,7 @@ function startBazaarAuto(win, doc) {
         let panel = doc.getElementById('tba-panel');
         if (panel) return panel;
         panel = doc.createElement('section');panel.id = 'tba-panel';panel.setAttribute('aria-label', 'Bazaar Auto');
-        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.3.0</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><button type="button" data-action="settings" aria-controls="tba-settings" aria-expanded="false">Settings</button></div>
+        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.3.1</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><button type="button" data-action="settings" aria-controls="tba-settings" aria-expanded="false">Settings</button></div>
             <section id="tba-settings" popover="manual" hidden aria-labelledby="tba-settings-title">
                 <header><h2 id="tba-settings-title" tabindex="-1">Bazaar settings</h2><button type="button" data-action="close-settings" aria-label="Close settings">×</button></header>
                 <div class="tba-settings-body">
@@ -657,6 +661,6 @@ function startBazaarAuto(win, doc) {
     schedule();
 }
 
-const style = document.createElement('style');style.textContent = "#tba-panel, #tba-panel *, .tba-rule, .tba-rule * { box-sizing:border-box; }\n#tba-panel { width:100%; margin:8px 0; padding:10px 12px; border:1px solid #454a50; border-radius:7px; background:#262a2f; color:#e5e8ec; font:12px/1.45 Arial,sans-serif; }\n#tba-panel .tba-top { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }\n#tba-panel strong { color:#d8e9f5; font-size:14px; } #tba-panel small { color:#9faab4; font-size:10px; }\n#tba-panel label { display:inline-flex; gap:6px; align-items:center; }\n#tba-panel button { padding:5px 9px; border:1px solid #686d74; border-radius:5px; background:linear-gradient(#44494f,#2f3339); color:#f2f2f2; cursor:pointer; font:12px Arial,sans-serif; }\n#tba-panel p { margin:6px 0 0; overflow-wrap:anywhere; }\n#tba-panel .tba-help { color:#aab3bc; font-size:11px; }\n#tba-settings { position:fixed; z-index:2147483000; inset:80px auto auto 16px; margin:0; padding:0; width:min(460px,calc(100vw - 32px)); max-height:80vh; max-height:80dvh; display:flex; flex-direction:column; color-scheme:dark; background:#151c25; color:#eef4fb; border:1px solid #43546a; border-radius:14px; box-shadow:0 14px 40px #0008; font:13px/1.45 Arial,sans-serif; }\n#tba-settings header { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-bottom:1px solid #344150; }\n#tba-settings h2 { margin:0; color:#fff; font:bold 20px/1.3 Arial,sans-serif; }\n#tba-settings button { border-radius:7px; background:#263548; border-color:#50637b; color:#fff; min-height:34px; }\n#tba-settings [data-action=close-settings] { width:36px; font-size:20px; }\n#tba-settings .tba-settings-body { overflow:auto; overscroll-behavior:contain; padding:12px 14px; }\n#tba-settings details { margin:0 0 8px; padding:10px 12px; border:1px solid #344150; border-radius:8px; background:#1b2634; }\n#tba-settings summary { color:#eef4fb; font-weight:bold; cursor:pointer; }\n#tba-settings .tba-key-label { display:grid; gap:5px; margin:10px 0; }\n#tba-settings input[type=password] { width:100%; min-width:0; padding:8px; background:#101720; color:white; border:1px solid #50637b; border-radius:6px; }\n#tba-settings p { margin-top:10px; color:#b5c4d7; }\n#tba-settings .tba-option { display:flex; align-items:center; min-height:40px; }\n@media(max-width:759px) {\n    #tba-settings { inset:auto 0 0; width:100%; max-height:78dvh; border-radius:14px 14px 0 0; padding-bottom:env(safe-area-inset-bottom); }\n    #tba-settings input[type=password] { font-size:16px; }\n}\n#tba-panel input[type=checkbox] { accent-color:#87b8d9; }\n.tba-rule { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; margin:3px 0 3px 8px; color:#c7cdd3; font:11px/1.4 Arial,sans-serif; vertical-align:middle; }\n.tba-rule label { display:inline-flex; align-items:center; gap:4px; }\n.tba-rule select, .tba-rule input { min-height:25px; max-width:100%; padding:3px 5px; border:1px solid #626870; border-radius:4px; background:#24282d; color:#eceef1; font:11px Arial,sans-serif; }\n.tba-rule select { max-width:155px; } .tba-rule input { width:65px; }\n.tba-rule [hidden] { display:none!important; }\ninput[data-tba-state=ready] { outline:1px solid #72a88a; outline-offset:1px; }\ninput[data-tba-state=error] { outline:1px solid #d5a65d; outline-offset:1px; }\n#tba-panel :focus-visible, .tba-rule :focus-visible { outline:2px solid #9cc7e5; outline-offset:2px; }\n@media(max-width:480px) { #tba-panel { padding:8px; } #tba-panel .tba-top { gap:7px 10px; } .tba-rule { margin-left:4px; } }\n.tba-quick { display:inline-flex; align-items:center; gap:3px; margin-inline:4px; vertical-align:middle; }\n.tba-quick label, .tba-quick button { display:inline-flex; align-items:center; justify-content:center; min-width:28px; min-height:28px; cursor:pointer; }\n.tba-quick input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:#87b8d9; }\n.tba-quick button { padding:2px 6px; border:1px solid #686d74; border-radius:4px; background:#30353b; color:#f2f2f2; font:12px Arial,sans-serif; }\n.tba-quick :focus-visible { outline:2px solid #9cc7e5; outline-offset:1px; }\n#bazaarRoot:not(.tba-show-rules) .tba-rule, #tba-panel [hidden] { display:none!important; }\n\n#tba-overview {box-sizing:border-box;width:100%;margin:8px 0;padding:10px 12px;border:1px solid #454a50;border-radius:7px;background:#262a2f;color:#e5e8ec;font:13px/1.45 Arial,sans-serif;}\n#tba-overview strong {color:#d8e9f5;font-size:15px;}\n#tba-overview p {margin:3px 0 0;}\n#tba-overview button {margin:2px 0 2px 10px;padding:4px 8px;border:1px solid #686d74;border-radius:4px;background:#353a40;color:#f2f2f2;font:12px Arial,sans-serif;cursor:pointer;}\n";document.head.appendChild(style);
+const style = document.createElement('style');style.textContent = "#tba-panel, #tba-panel *, .tba-rule, .tba-rule * { box-sizing:border-box; }\n#tba-panel { width:100%; margin:8px 0; padding:10px 12px; border:1px solid #454a50; border-radius:7px; background:#262a2f; color:#e5e8ec; font:12px/1.45 Arial,sans-serif; }\n#tba-panel .tba-top { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }\n#tba-panel strong { color:#d8e9f5; font-size:14px; } #tba-panel small { color:#9faab4; font-size:10px; }\n#tba-panel label { display:inline-flex; gap:6px; align-items:center; }\n#tba-panel button { padding:5px 9px; border:1px solid #686d74; border-radius:5px; background:linear-gradient(#44494f,#2f3339); color:#f2f2f2; cursor:pointer; font:12px Arial,sans-serif; }\n#tba-panel p { margin:6px 0 0; overflow-wrap:anywhere; }\n#tba-panel .tba-help { color:#aab3bc; font-size:11px; }\n#tba-settings { position:fixed; z-index:2147483000; inset:80px auto auto 16px; margin:0; padding:0; width:min(460px,calc(100vw - 32px)); max-height:80vh; max-height:80dvh; display:flex; flex-direction:column; color-scheme:dark; background:#151c25; color:#eef4fb; border:1px solid #43546a; border-radius:14px; box-shadow:0 14px 40px #0008; font:13px/1.45 Arial,sans-serif; }\n#tba-settings header { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-bottom:1px solid #344150; }\n#tba-settings h2 { margin:0; color:#fff; font:bold 20px/1.3 Arial,sans-serif; }\n#tba-settings button { border-radius:7px; background:#263548; border-color:#50637b; color:#fff; min-height:34px; }\n#tba-settings [data-action=close-settings] { width:36px; font-size:20px; }\n#tba-settings .tba-settings-body { overflow:auto; overscroll-behavior:contain; padding:12px 14px; }\n#tba-settings details { margin:0 0 8px; padding:10px 12px; border:1px solid #344150; border-radius:8px; background:#1b2634; }\n#tba-settings summary { color:#eef4fb; font-weight:bold; cursor:pointer; }\n#tba-settings .tba-key-label { display:grid; gap:5px; margin:10px 0; }\n#tba-settings input[type=password] { width:100%; min-width:0; padding:8px; background:#101720; color:white; border:1px solid #50637b; border-radius:6px; }\n#tba-settings p { margin-top:10px; color:#b5c4d7; }\n#tba-settings .tba-option { display:flex; align-items:center; min-height:40px; }\n@media(max-width:759px) {\n    #tba-settings { inset:auto 0 0; width:100%; max-height:78dvh; border-radius:14px 14px 0 0; padding-bottom:env(safe-area-inset-bottom); }\n    #tba-settings input[type=password] { font-size:16px; }\n}\n#tba-panel input[type=checkbox] { accent-color:#87b8d9; }\n.tba-rule { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; margin:3px 0 3px 8px; color:#c7cdd3; font:11px/1.4 Arial,sans-serif; vertical-align:middle; }\n.tba-rule label { display:inline-flex; align-items:center; gap:4px; }\n.tba-rule select, .tba-rule input { min-height:25px; max-width:100%; padding:3px 5px; border:1px solid #626870; border-radius:4px; background:#24282d; color:#eceef1; font:11px Arial,sans-serif; }\n.tba-rule select { max-width:155px; } .tba-rule input { width:65px; }\n.tba-rule [hidden] { display:none!important; }\ninput[data-tba-state=ready] { outline:1px solid #72a88a; outline-offset:1px; }\ninput[data-tba-state=error] { outline:1px solid #d5a65d; outline-offset:1px; }\n#tba-panel :focus-visible, .tba-rule :focus-visible { outline:2px solid #9cc7e5; outline-offset:2px; }\n@media(max-width:480px) { #tba-panel { padding:8px; } #tba-panel .tba-top { gap:7px 10px; } .tba-rule { margin-left:4px; } }\n.tba-quick { display:inline-flex; align-items:center; gap:3px; margin-inline:4px; vertical-align:middle; }\n.tba-quick label, .tba-quick button { display:inline-flex; align-items:center; justify-content:center; min-width:28px; min-height:28px; cursor:pointer; }\n.tba-quick input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:#87b8d9; }\n.tba-quick button { padding:2px 6px; border:1px solid #686d74; border-radius:4px; background:#30353b; color:#f2f2f2; font:12px Arial,sans-serif; }\n.tba-quick :focus-visible { outline:2px solid #9cc7e5; outline-offset:1px; }\n#bazaarRoot:not(.tba-show-rules) .tba-rule, #tba-panel [hidden] { display:none!important; }\n\n#tba-overview {box-sizing:border-box;width:100%;margin:8px 0;padding:10px 12px;border:1px solid #454a50;border-radius:7px;background:#262a2f;color:#e5e8ec;font:13px/1.45 Arial,sans-serif;}\n#tba-overview strong {color:#d8e9f5;font-size:15px;}\n#tba-overview p {margin:3px 0 0;}\n";document.head.appendChild(style);
 startBazaarAuto(window, document);
 })();

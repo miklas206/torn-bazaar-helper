@@ -1,5 +1,5 @@
 /* Only these two public API services can be requested. No Torn page requests. */
-function createBazaarApi({active, overviewActive = active, key, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms))}) {
+function createBazaarApi({active, key, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms))}) {
     const pending = new Map(), cached = new Map(), queues = new Map(), sent = new Map(), cooling = new Map(), rejected = new Set();
     function bridge(url) {
         if (typeof GM_xmlhttpRequest === 'function') return new Promise((resolve, reject) => {
@@ -36,10 +36,10 @@ function createBazaarApi({active, overviewActive = active, key, now = Date.now, 
             return bridge(url);
         }
     }
-    function request(url, allowed = active) {
+    function request(url) {
         const parsed = new URL(url), official = parsed.hostname === 'api.torn.com';
         if (parsed.protocol !== 'https:' || parsed.port || parsed.username || parsed.password ||
-            !(official && (/^\/(torn|user)\/$/.test(parsed.pathname) || parsed.pathname === '/v2/user/bazaar') ||
+            !(official && /^\/(torn|user)\/$/.test(parsed.pathname) ||
               parsed.hostname === 'weav3r.dev' && /^\/api\/marketplace\/\d+$/.test(parsed.pathname) && !parsed.search))
             return Promise.reject(Error('This address is not a supported pricing API.'));
         const credential = official ? parsed.searchParams.get('key') : '';
@@ -49,12 +49,12 @@ function createBazaarApi({active, overviewActive = active, key, now = Date.now, 
         if (hit && now() < hit.until) return Promise.resolve(hit.data);
         if (pending.has(url)) return pending.get(url);
         const task = (queues.get(budget) || Promise.resolve()).then(async () => {
-            if (!allowed()) throw Error('Pricing is paused. Interact with the Bazaar page to resume.');
+            if (!active()) throw Error('Pricing is paused. Interact with the Bazaar page to resume.');
             if (rejected.has(credential)) throw Error('Torn rejected the API key. Save a new key.');
             if (now() < (cooling.get(budget) || 0)) throw Error('API rate limit reached. Wait one minute and select Refresh prices.');
             const wait = Math.max(0, (sent.get(budget) ?? -Infinity) + (official ? 2100 : 1100) - now());
             if (wait) await sleep(wait);
-            if (!allowed()) throw Error('Pricing is paused. Interact with the Bazaar page to resume.');
+            if (!active()) throw Error('Pricing is paused. Interact with the Bazaar page to resume.');
             sent.set(budget, now());
             const data = await transport(url, official);
             if (data?.error) {
@@ -74,9 +74,7 @@ function createBazaarApi({active, overviewActive = active, key, now = Date.now, 
         return task;
     }
     const torn = (section, selection) => request('https://api.torn.com/' + section + '/?selections=' + selection + '&key=' + encodeURIComponent(key()) + '&comment=BazaarAuto');
-    const bazaarUrl = () => 'https://api.torn.com/v2/user/bazaar?cat=All&key=' + encodeURIComponent(key()) + '&comment=BazaarAuto';
-    return {bazaar: () => request(bazaarUrl(), overviewActive), clearBazaar: () => cached.delete(bazaarUrl()),
-        items: () => torn('torn', 'items'), profile: () => torn('user', 'profile'),
+    return {items: () => torn('torn', 'items'), profile: () => torn('user', 'profile'),
         market: id => request('https://weav3r.dev/api/marketplace/' + BazaarModel.integer(id)),
         clear: () => cached.clear()};
 }
