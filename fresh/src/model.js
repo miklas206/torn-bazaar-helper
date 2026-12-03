@@ -20,15 +20,15 @@ const BazaarModel = (() => {
         });
     }
     function price(data, item, ownId) {
-        if (!ownId) throw Error('Din spiller-ID kunne ikke bekræftes. Kontrollér API-nøglen.');
+        if (!ownId) throw Error('Could not verify your player ID. Check your API key.');
         if (!Array.isArray(data?.listings) || (data.item_id !== undefined && Number(data.item_id) !== Number(item.id)))
-            throw Error('Weav3r sendte et uventet svar. Den eksisterende pris er bevaret.');
+            throw Error('Weav3r returned an unexpected response. Your existing price was kept.');
         const candidates = data.listings.filter(listing => {
             const seller = listing.player_id ?? listing.playerId ?? listing.user_id ?? listing.userId ?? listing.seller_id ?? listing.sellerId ?? listing.seller?.id ?? listing.user?.id ?? listing.user?.player_id;
             return integer(seller) > 0 && String(seller) !== String(ownId) && Number.isSafeInteger(Number(listing.price)) && Number(listing.price) > 0 &&
                 Number(listing.quantity ?? listing.amount ?? 1) > 0;
         });
-        if (!candidates.length) throw Error('Ingen andre Bazaar-tilbud på Weav3r. Indtast selv en pris.');
+        if (!candidates.length) throw Error('No listings from other sellers on Weav3r. Enter a price manually.');
         return Math.max(1, integer(item.sell_price), Math.min(...candidates.map(listing => Number(listing.price))) - 1);
     }
     return {integer, cleanName, rule, allocate, price};

@@ -61,7 +61,7 @@ async function addScenario(browser,mobile){
     // A loaded variant can become collapsed after a manual edit. It still counts.
     await page.locator('#q1b').evaluate(el=>el.closest('li').style.display='none');
     await page.locator('#native-save').click();assert.equal(f.posts.length,0);
-    assert.match(await page.locator('[data-role=status]').textContent(),/lagerreserve/);
+    assert.match(await page.locator('[data-role=status]').textContent(),/stock reserve/);
     await page.locator('#q1b').evaluate(el=>el.closest('li').style.display='');
     await page.locator('#q1b').fill('8');await page.locator('#native-save').click();await page.waitForTimeout(100);assert.equal(f.posts.length,1);
     await page.reload();await f.inject();await page.waitForSelector('.tba-rule');
@@ -100,8 +100,11 @@ async function manageScenario(browser,mobile){
 async function installScenario(browser,mobile){
     const f=await fixture(browser,{mobile,fresh:true}),{page}=f;
     await page.waitForTimeout(250);assert.equal((await page.evaluate(()=>tornCalls)).length,0);assert.equal(f.calls.filter(call=>call.id).length,0);
+    assert.equal(await page.locator('#tba-panel summary').innerText(),'Settings');
+    assert.equal(await page.locator('[data-action=refresh]').innerText(),'Refresh prices');
+    assert.equal(await page.locator('[name=key]').getAttribute('aria-label'),'Torn API key');
     await page.locator('[name=key]').fill('bad-key');await page.locator('[data-action=save-key]').click();
-    await page.waitForFunction(()=>document.querySelector('[data-role=status]').textContent.includes('API-fejl 2'));
+    await page.waitForFunction(()=>document.querySelector('[data-role=status]').textContent.includes('API error 2'));
     await page.locator('h1').click();await page.locator('[data-action=refresh]').click();await page.waitForTimeout(250);
     assert.equal((await page.evaluate(()=>tornCalls)).filter(url=>url.includes('bad-key')).length,1);
     await page.locator('summary').click();await page.locator('[name=key]').fill('test-key');await page.locator('[data-action=save-key]').click();

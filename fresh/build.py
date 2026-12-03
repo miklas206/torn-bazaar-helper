@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parent
 header = """// ==UserScript==
 // @name         Questionably Legal Bazaar Helper PC & PDA
 // @namespace    SlightlyLegal.Torn.Bazaar
-// @version      8.0.0
+// @version      8.0.1
 // @description  Automatic Bazaar prices and remembered Add quantities / stock reserves.
 // @author       Miklas
 // @license      MIT

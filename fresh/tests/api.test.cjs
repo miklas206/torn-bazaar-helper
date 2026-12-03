@@ -24,8 +24,8 @@ test('pauses queued requests when focus/activity is lost',async()=>{
 });
 test('an invalid key is rejected once and then locked for this session',async()=>{
     let calls=0;const f=setup({GM_xmlhttpRequest:options=>{calls++;options.onload({status:200,responseText:'{"error":{"code":2}}'});}});
-    await assert.rejects(f.api.items(),/API-fejl 2/);await assert.rejects(f.api.profile(),/afviste/);f.api.clear();
-    await assert.rejects(f.api.items(),/afviste/);assert.equal(calls,1);
+    await assert.rejects(f.api.items(),/API error 2/);await assert.rejects(f.api.profile(),/rejected/);f.api.clear();
+    await assert.rejects(f.api.items(),/rejected/);assert.equal(calls,1);
 });
 test('HTTP rejection does not trigger a bridge retry and 429 creates a cooldown',async()=>{
     let calls=0,bridges=0;const f=setup({fetch:async()=>{calls++;return{ok:false,status:429};},GM_xmlhttpRequest:()=>bridges++});

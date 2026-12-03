@@ -6,10 +6,10 @@ function createBazaarApi({active, key, now = Date.now, sleep = ms => new Promise
             GM_xmlhttpRequest({method: 'GET', url, timeout: 15000,
                 onload: response => {
                     if (response.status < 200 || response.status >= 300) { const error = Error('API HTTP ' + response.status); error.status = response.status; reject(error); return; }
-                    try { resolve(JSON.parse(response.responseText)); } catch { reject(Error('API-svaret er ikke gyldig JSON.')); }
+                    try { resolve(JSON.parse(response.responseText)); } catch { reject(Error('The API returned invalid JSON.')); }
                 },
-                onerror: () => reject(Error('API-forbindelsen mislykkedes. Kontrollér scriptets netværkstilladelser.')),
-                ontimeout: () => reject(Error('API-forbindelsen fik timeout.'))
+                onerror: () => reject(Error('API connection failed. Check the script’s network permissions.')),
+                ontimeout: () => reject(Error('The API request timed out.'))
             });
         });
         if (typeof window.PDA_httpGet === 'function') return Promise.resolve(window.PDA_httpGet(url, {})).then(response => {
@@ -25,7 +25,7 @@ function createBazaarApi({active, key, now = Date.now, sleep = ms => new Promise
         try {
             const response = await fetch(url, {credentials: 'omit', redirect: 'error', signal: controller.signal});
             if (!response.ok) { const error = Error('API HTTP ' + response.status); error.status = response.status; throw error; }
-            try { return await response.json(); } catch { const error = Error('API-svaret er ikke gyldig JSON.'); error.invalidJson = true; throw error; }
+            try { return await response.json(); } catch { const error = Error('The API returned invalid JSON.'); error.invalidJson = true; throw error; }
         } finally { clearTimeout(timer); }
     }
     async function transport(url, official) {
@@ -41,27 +41,27 @@ function createBazaarApi({active, key, now = Date.now, sleep = ms => new Promise
         if (parsed.protocol !== 'https:' || parsed.port || parsed.username || parsed.password ||
             !(official && /^\/(torn|user)\/$/.test(parsed.pathname) ||
               parsed.hostname === 'weav3r.dev' && /^\/api\/marketplace\/\d+$/.test(parsed.pathname) && !parsed.search))
-            return Promise.reject(Error('Denne adresse er ikke en understøttet pris-API.'));
+            return Promise.reject(Error('This address is not a supported pricing API.'));
         const credential = official ? parsed.searchParams.get('key') : '';
         const budget = parsed.hostname + ':' + credential;
-        if (rejected.has(credential)) return Promise.reject(Error('Torn afviste API-nøglen. Gem en ny nøgle i Indstillinger.'));
+        if (rejected.has(credential)) return Promise.reject(Error('Torn rejected the API key. Save a new key in Settings.'));
         const hit = cached.get(url);
         if (hit && now() < hit.until) return Promise.resolve(hit.data);
         if (pending.has(url)) return pending.get(url);
         const task = (queues.get(budget) || Promise.resolve()).then(async () => {
-            if (!active()) throw Error('Sat på pause. Brug Bazaar-siden for at fortsætte.');
-            if (rejected.has(credential)) throw Error('Torn afviste API-nøglen. Gem en ny nøgle.');
-            if (now() < (cooling.get(budget) || 0)) throw Error('API-grænsen er nået. Vent et minut og tryk Opdater priser.');
+            if (!active()) throw Error('Pricing is paused. Interact with the Bazaar page to resume.');
+            if (rejected.has(credential)) throw Error('Torn rejected the API key. Save a new key.');
+            if (now() < (cooling.get(budget) || 0)) throw Error('API rate limit reached. Wait one minute and select Refresh prices.');
             const wait = Math.max(0, (sent.get(budget) ?? -Infinity) + (official ? 2100 : 1100) - now());
             if (wait) await sleep(wait);
-            if (!active()) throw Error('Sat på pause. Brug Bazaar-siden for at fortsætte.');
+            if (!active()) throw Error('Pricing is paused. Interact with the Bazaar page to resume.');
             sent.set(budget, now());
             const data = await transport(url, official);
             if (data?.error) {
                 const code = Number(data.error.code);
                 if (official && [1, 2, 10, 13, 18].includes(code)) rejected.add(credential);
                 if (code === 5) cooling.set(budget, now() + 60000);
-                throw Error(official ? 'Torn API-fejl ' + code + '. Kontrollér din nøgle og dens adgang.' : 'Weav3r afviste opslaget.');
+                throw Error(official ? 'Torn API error ' + code + '. Check your key and its permissions.' : 'Weav3r rejected the request.');
             }
             cached.set(url, {data, until: now() + (official ? 300000 : 60000)});
             if (cached.size > 300) cached.delete(cached.keys().next().value);

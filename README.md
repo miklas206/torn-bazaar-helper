@@ -1,13 +1,13 @@
 # Questionably Legal Bazaar Helper PC & PDA
 
-Bazaar Auto-panelet hjælper dig med priser og lagerregler på din egen Torn Bazaar. Åbn **Add items** eller **Manage items**. Genindlæs Torn-fanen efter installation eller opdatering. Kontrollér pris og antal, før du selv indsender formularen.
+Open **Add items** or **Manage items** in your Torn Bazaar. The Bazaar Auto panel suggests prices and remembers stock rules. Reload Torn after installing an update. Review the prices and quantities before submitting the form yourself.
 
-[Installation på Greasy Fork](https://greasyfork.org/en/scripts/580791) · [Kildekode](bazaar-helper.user.js) · [Brugervejledning](fresh/README.md)
+[Install on Greasy Fork](https://greasyfork.org/en/scripts/580791) · [Script source](bazaar-helper.user.js) · [User guide](fresh/README.md)
 
-Version 8.0.0 erstatter den tidligere popup med Bazaar Auto-panelet. Ved opgradering fra 5.1.0 med en gemt API-nøgle skal du selv slå **Automatisk pris** til. Hvis du har testudgaven **Torn Bazaar Auto 1.0.0** installeret separat, så slå den fra før brug.
+Version 8 replaces the old popup with an inline panel. When upgrading from 5.1.0 with a saved API key, turn on **Automatic pricing** when you are ready to use the new pricing rule. Disable the separate **Torn Bazaar Auto 1.0.0** test copy if installed.
 
-## Udvikling og udgivelse
+## Development
 
-Ret kildekoden i `fresh/src`, opdatér versionen i metadata ved udgivelse, og byg filen med `python3 fresh/build.py`. Kør `npm ci`, `npx playwright install chromium`, `npm test` og `npm run test:browser`. GitHub Actions kontrollerer build og tests ved push og pull requests.
+Edit the sources in `fresh/src`, update the release version, then run `python3 fresh/build.py`. Run `npm ci`, `npx playwright install chromium`, `npm test` and `npm run test:browser`. GitHub Actions checks the generated script and tests on pushes and pull requests.
 
-Den faste synkroniseringsadresse til Greasy Fork er [bazaar-helper.user.js på main](https://raw.githubusercontent.com/miklas206/torn-bazaar-helper/main/bazaar-helper.user.js).
+Greasy Fork syncs the [userscript on main](https://raw.githubusercontent.com/miklas206/torn-bazaar-helper/main/bazaar-helper.user.js).

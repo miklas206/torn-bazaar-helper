@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Questionably Legal Bazaar Helper PC & PDA
 // @namespace    SlightlyLegal.Torn.Bazaar
-// @version      8.0.0
+// @version      8.0.1
 // @description  Automatic Bazaar prices and remembered Add quantities / stock reserves.
 // @author       Miklas
 // @license      MIT
@@ -40,15 +40,15 @@ const BazaarModel = (() => {
         });
     }
     function price(data, item, ownId) {
-        if (!ownId) throw Error('Din spiller-ID kunne ikke bekræftes. Kontrollér API-nøglen.');
+        if (!ownId) throw Error('Could not verify your player ID. Check your API key.');
         if (!Array.isArray(data?.listings) || (data.item_id !== undefined && Number(data.item_id) !== Number(item.id)))
-            throw Error('Weav3r sendte et uventet svar. Den eksisterende pris er bevaret.');
+            throw Error('Weav3r returned an unexpected response. Your existing price was kept.');
         const candidates = data.listings.filter(listing => {
             const seller = listing.player_id ?? listing.playerId ?? listing.user_id ?? listing.userId ?? listing.seller_id ?? listing.sellerId ?? listing.seller?.id ?? listing.user?.id ?? listing.user?.player_id;
             return integer(seller) > 0 && String(seller) !== String(ownId) && Number.isSafeInteger(Number(listing.price)) && Number(listing.price) > 0 &&
                 Number(listing.quantity ?? listing.amount ?? 1) > 0;
         });
-        if (!candidates.length) throw Error('Ingen andre Bazaar-tilbud på Weav3r. Indtast selv en pris.');
+        if (!candidates.length) throw Error('No listings from other sellers on Weav3r. Enter a price manually.');
         return Math.max(1, integer(item.sell_price), Math.min(...candidates.map(listing => Number(listing.price))) - 1);
     }
     return {integer, cleanName, rule, allocate, price};
@@ -62,10 +62,10 @@ function createBazaarApi({active, key, now = Date.now, sleep = ms => new Promise
             GM_xmlhttpRequest({method: 'GET', url, timeout: 15000,
                 onload: response => {
                     if (response.status < 200 || response.status >= 300) { const error = Error('API HTTP ' + response.status); error.status = response.status; reject(error); return; }
-                    try { resolve(JSON.parse(response.responseText)); } catch { reject(Error('API-svaret er ikke gyldig JSON.')); }
+                    try { resolve(JSON.parse(response.responseText)); } catch { reject(Error('The API returned invalid JSON.')); }
                 },
-                onerror: () => reject(Error('API-forbindelsen mislykkedes. Kontrollér scriptets netværkstilladelser.')),
-                ontimeout: () => reject(Error('API-forbindelsen fik timeout.'))
+                onerror: () => reject(Error('API connection failed. Check the script’s network permissions.')),
+                ontimeout: () => reject(Error('The API request timed out.'))
             });
         });
         if (typeof window.PDA_httpGet === 'function') return Promise.resolve(window.PDA_httpGet(url, {})).then(response => {
@@ -81,7 +81,7 @@ function createBazaarApi({active, key, now = Date.now, sleep = ms => new Promise
         try {
             const response = await fetch(url, {credentials: 'omit', redirect: 'error', signal: controller.signal});
             if (!response.ok) { const error = Error('API HTTP ' + response.status); error.status = response.status; throw error; }
-            try { return await response.json(); } catch { const error = Error('API-svaret er ikke gyldig JSON.'); error.invalidJson = true; throw error; }
+            try { return await response.json(); } catch { const error = Error('The API returned invalid JSON.'); error.invalidJson = true; throw error; }
         } finally { clearTimeout(timer); }
     }
     async function transport(url, official) {
@@ -97,27 +97,27 @@ function createBazaarApi({active, key, now = Date.now, sleep = ms => new Promise
         if (parsed.protocol !== 'https:' || parsed.port || parsed.username || parsed.password ||
             !(official && /^\/(torn|user)\/$/.test(parsed.pathname) ||
               parsed.hostname === 'weav3r.dev' && /^\/api\/marketplace\/\d+$/.test(parsed.pathname) && !parsed.search))
-            return Promise.reject(Error('Denne adresse er ikke en understøttet pris-API.'));
+            return Promise.reject(Error('This address is not a supported pricing API.'));
         const credential = official ? parsed.searchParams.get('key') : '';
         const budget = parsed.hostname + ':' + credential;
-        if (rejected.has(credential)) return Promise.reject(Error('Torn afviste API-nøglen. Gem en ny nøgle i Indstillinger.'));
+        if (rejected.has(credential)) return Promise.reject(Error('Torn rejected the API key. Save a new key in Settings.'));
         const hit = cached.get(url);
         if (hit && now() < hit.until) return Promise.resolve(hit.data);
         if (pending.has(url)) return pending.get(url);
         const task = (queues.get(budget) || Promise.resolve()).then(async () => {
-            if (!active()) throw Error('Sat på pause. Brug Bazaar-siden for at fortsætte.');
-            if (rejected.has(credential)) throw Error('Torn afviste API-nøglen. Gem en ny nøgle.');
-            if (now() < (cooling.get(budget) || 0)) throw Error('API-grænsen er nået. Vent et minut og tryk Opdater priser.');
+            if (!active()) throw Error('Pricing is paused. Interact with the Bazaar page to resume.');
+            if (rejected.has(credential)) throw Error('Torn rejected the API key. Save a new key.');
+            if (now() < (cooling.get(budget) || 0)) throw Error('API rate limit reached. Wait one minute and select Refresh prices.');
             const wait = Math.max(0, (sent.get(budget) ?? -Infinity) + (official ? 2100 : 1100) - now());
             if (wait) await sleep(wait);
-            if (!active()) throw Error('Sat på pause. Brug Bazaar-siden for at fortsætte.');
+            if (!active()) throw Error('Pricing is paused. Interact with the Bazaar page to resume.');
             sent.set(budget, now());
             const data = await transport(url, official);
             if (data?.error) {
                 const code = Number(data.error.code);
                 if (official && [1, 2, 10, 13, 18].includes(code)) rejected.add(credential);
                 if (code === 5) cooling.set(budget, now() + 60000);
-                throw Error(official ? 'Torn API-fejl ' + code + '. Kontrollér din nøgle og dens adgang.' : 'Weav3r afviste opslaget.');
+                throw Error(official ? 'Torn API error ' + code + '. Check your key and its permissions.' : 'Weav3r rejected the request.');
             }
             cached.set(url, {data, until: now() + (official ? 300000 : 60000)});
             if (cached.size > 300) cached.delete(cached.keys().next().value);
@@ -184,20 +184,20 @@ function startBazaarAuto(win, doc) {
         let panel = doc.getElementById('tba-panel');
         if (panel) return panel;
         panel = doc.createElement('section');panel.id = 'tba-panel';panel.setAttribute('aria-label', 'Bazaar Auto');
-        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.0</small></strong><label><input name="enabled" type="checkbox"> Automatisk pris</label><button type="button" data-action="refresh">Opdater priser</button><details><summary>Indstillinger</summary><div class="tba-settings"><label>Torn API-nøgle<input name="key" type="password" autocomplete="off" spellcheck="false" aria-label="Torn API-nøgle"></label><button type="button" data-action="save-key">Gem nøgle</button><p>Pris: $1 under billigste anden Bazaar-sælger på Weav3r, mindst butikkens salgspris. Nøglen sendes kun til Torn API.</p></div></details></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
+        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.0.1</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><details><summary>Settings</summary><div class="tba-settings"><label>Torn API key<input name="key" type="password" autocomplete="off" spellcheck="false" aria-label="Torn API key"></label><button type="button" data-action="save-key">Save key</button><p>Prices are $1 below the cheapest other seller on Weav3r, with the Torn shop sell price as the minimum. Your key is sent only to the Torn API.</p></div></details></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
         panel.querySelector('[name=enabled]').checked = settings.enabled;
         panel.querySelector('[name=key]').value = settings.key;
         panel.querySelector('details').open = !settings.key;
         panel.querySelector('[name=enabled]').addEventListener('change', event => {
             settings.enabled = event.target.checked;
-            try {saveSettings();reset();schedule();} catch {announce('Indstillingen kunne ikke gemmes i denne browser.');}
+            try {saveSettings();reset();schedule();} catch {announce('This browser could not save the setting.');}
         });
         panel.querySelector('[data-action=save-key]').addEventListener('click', () => {
             const key = panel.querySelector('[name=key]').value.trim();
-            if (!key) {announce('Indsæt en Torn API-nøgle.');return;}
+            if (!key) {announce('Enter a Torn API key.');return;}
             settings = {...settings, key, ownId: 0};boot = null;bootError = '';reset();api.clear();
             try {saveSettings();panel.querySelector('details').open = false;schedule();}
-            catch {announce('Nøglen kunne ikke gemmes. Kontrollér scriptets lageradgang.');}
+            catch {announce('Could not save your key. Check the script’s storage permissions.');}
         });
         panel.querySelector('[data-action=refresh]').addEventListener('click', () => {reset();api.clear();bootError = '';schedule();});
         const target = root.querySelector('.items-wrap, .bazaar-manage, form') || root;
@@ -210,7 +210,7 @@ function startBazaarAuto(win, doc) {
             const item = {...raw, id: integer(raw.id || id)};
             byId.set(item.id, item);byName.set(cleanName(item.name), item);
         }
-        if (!byId.size) throw Error('Torn API returnerede ingen vareoplysninger.');
+        if (!byId.size) throw Error('The Torn API returned no items.');
         catalogue = items;
     }
     async function ready() {
@@ -220,7 +220,7 @@ function startBazaarAuto(win, doc) {
         const key = settings.key, epoch = generation, token = Symbol();bootToken = token;
         boot = (async () => {
             try {
-                announce('Henter vareoplysninger fra Torn API…');
+                announce('Loading items from the Torn API…');
                 const cached = read(CATALOG, null);
                 if (!catalogue) {
                     if (cached?.until > Date.now()) {try {index(cached.items);} catch {catalogue = null;}}
@@ -235,7 +235,7 @@ function startBazaarAuto(win, doc) {
                     const data = await api.profile();
                     if (settings.key !== key || generation !== epoch || !active()) return false;
                     const id = integer(data.player_id ?? data.user_id ?? data.profile?.player_id);
-                    if (!id) throw Error('Torn API returnerede ingen spiller-ID. Kontrollér nøglens adgang til profile.');
+                    if (!id) throw Error('The Torn API returned no player ID. Check that your key can read your profile.');
                     settings.ownId = id;saveSettings();
                 }
                 return true;
@@ -269,7 +269,7 @@ function startBazaarAuto(win, doc) {
             const choice = mode() === 'add' ? [...row.querySelectorAll('input[type=checkbox],input[type=radio]')].find(input => !input.disabled && !input.closest(owned)) : null;
             if (fieldItems.has(price) && fieldItems.get(price) !== item.id) {
                 states.delete(price);manualPrice.delete(price);if (quantity) manualQty.delete(quantity);
-                price.dataset.tbaState = 'pending';price.title = 'Bazaar Auto: varen er ændret; venter på dens pris.';
+                price.dataset.tbaState = 'pending';price.title = 'Bazaar Auto: Item changed. Waiting for its price.';
             }
             fieldItems.set(price, item.id);
             result.push({row, item, price, quantity, choice, available: max || count || integer(suffix?.[1]) || (quantity || choice ? 1 : 0)});
@@ -295,20 +295,20 @@ function startBazaarAuto(win, doc) {
         if (!controls) {
             controls = doc.createElement('span');controls.className = 'tba-rule';
             controls.dataset.itemId = row.item.id;
-            controls.innerHTML = `<select data-role="rule"><option value="manual">Vælg antal</option><option value="all">Alle — husk</option><option value="reserve">Behold mindst — husk</option></select><label data-role="reserve">Behold <input data-role="keep" type="number" min="0" step="1" inputmode="numeric"> stk.</label>`;
-            controls.querySelector('select').setAttribute('aria-label', 'Antalsregel for ' + row.item.name);
-            controls.querySelector('input').setAttribute('aria-label', 'Minimum på lager af ' + row.item.name);
+            controls.innerHTML = `<select data-role="rule"><option value="manual">Choose quantity</option><option value="all">Use all (remember)</option><option value="reserve">Keep at least (remember)</option></select><label data-role="reserve">Keep <input data-role="keep" type="number" min="0" step="1" inputmode="numeric"> in stock</label>`;
+            controls.querySelector('select').setAttribute('aria-label', 'Quantity rule for ' + row.item.name);
+            controls.querySelector('input').setAttribute('aria-label', 'Minimum stock for ' + row.item.name);
             controls.querySelector('select').disabled = !row.quantity;
-            if (!row.quantity) controls.title = 'Denne variant skal vælges med Torns egen kontrol.';
+            if (!row.quantity) controls.title = 'Select this variant using Torn’s own control.';
             function changed() {
                 const select = controls.querySelector('select'), input = controls.querySelector('input');
                 const keep = Number(input.value || 0);
-                if (input.validity.badInput || !Number.isSafeInteger(keep) || keep < 0) {input.setCustomValidity('Angiv et helt antal på mindst 0.');input.reportValidity();return;}
+                if (input.validity.badInput || !Number.isSafeInteger(keep) || keep < 0) {input.setCustomValidity('Enter a whole number of 0 or more.');input.reportValidity();return;}
                 input.setCustomValidity('');
                 const previous = rules[row.item.id];
                 if (select.value === 'manual') delete rules[row.item.id];else rules[row.item.id] = {mode: select.value, keep};
                 try {win.localStorage.setItem(RULES, JSON.stringify(rules));}
-                catch {if (previous) rules[row.item.id] = previous;else delete rules[row.item.id];announce('Lagerreglen kunne ikke gemmes i denne browser.');return;}
+                catch {if (previous) rules[row.item.id] = previous;else delete rules[row.item.id];announce('This browser could not save the stock rule.');return;}
                 for (const sibling of groups().get(row.item.id) || []) if (sibling.quantity) manualQty.delete(sibling.quantity);
                 schedule();
             }
@@ -332,7 +332,7 @@ function startBazaarAuto(win, doc) {
         if (!active() || !eligible(row) || manualPrice.has(row.price) || doc.activeElement === row.price) return;
         write(row.price, row.price.type === 'number' ? price : price.toLocaleString('en-US'));
         states.set(row.price, {generation, done: true, price});
-        row.price.dataset.tbaState = 'ready';row.price.title = 'Bazaar Auto: $' + price.toLocaleString('en-US') + ' fra Weav3r';
+        row.price.dataset.tbaState = 'ready';row.price.title = 'Bazaar Auto: $' + price.toLocaleString('en-US') + ' from Weav3r';
     }
     function pump() {
         while (active() && running.size < 2 && queued.size) {
@@ -363,19 +363,19 @@ function startBazaarAuto(win, doc) {
     function progress() {
         const selected = rows.filter(eligible), failed = selected.filter(row => errors.has(row.item.id) && !manualPrice.has(row.price));
         const filled = selected.filter(row => number(row.price) > 0 && (manualPrice.has(row.price) || states.get(row.price)?.generation === generation && states.get(row.price)?.done));
-        const prefix = mode() === 'add' ? `${selected.length} rækker valgt` : `${rows.length} indlæste rækker`;
-        announce(`${prefix} · ${filled.length} priser klar${failed.length ? ' · ' + failed.length + ' kræver en manuel pris: ' + errors.get(failed[0].item.id) : queued.size || running.size ? ' · henter priser…' : ''}`);
+        const prefix = mode() === 'add' ? `${selected.length} rows selected` : `${rows.length} rows loaded`;
+        announce(`${prefix} · ${filled.length} prices ready${failed.length ? ' · ' + failed.length + ' need a manual price: ' + errors.get(failed[0].item.id) : queued.size || running.size ? ' · fetching prices…' : ''}`);
     }
     async function tick() {
         const root = doc.querySelector('#bazaarRoot');
         if (!root || !mode()) {doc.getElementById('tba-panel')?.remove();return;}
         if (route !== win.location.href) {route = win.location.href;reset(true);rows = [];}
         const panel = mount(root);
-        text(panel.querySelector('[data-role=help]'), mode() === 'add' ? 'Vælg antal i Torns felt. “Alle” og “Behold mindst” huskes pr. vare. Kontrollér, og tryk Add to Bazaar i Torn.' : 'Priser udfyldes automatisk i indlæste felter. Egne prisrettelser bevares. Kontrollér, og tryk Save changes i Torn.');
-        if (!settings.enabled) {announce('Automatisk prissætning er slået fra.');return;}
-        if (submitted) {announce('Afleveret til Torn. Kontrollér bekræftelse og kvittering.');return;}
-        if (!settings.key) {announce('Gem din Torn API-nøgle i Indstillinger for at starte.');return;}
-        if (!active()) {announce('Brug Bazaar-siden for at starte eller fortsætte prissætningen.');return;}
+        text(panel.querySelector('[data-role=help]'), mode() === 'add' ? 'Enter a quantity in Torn’s field. “Use all” and “Keep at least” are saved per item. Review your selection before pressing Add to Bazaar.' : 'Prices fill in automatically for loaded items. You can edit any price. Review your changes before pressing Save changes.');
+        if (!settings.enabled) {announce('Automatic pricing is off.');return;}
+        if (submitted) {announce('Submitted to Torn. Check the confirmation and receipt.');return;}
+        if (!settings.key) {announce('Save your Torn API key in Settings to get started.');return;}
+        if (!active()) {announce('Interact with the Bazaar page to start or resume pricing.');return;}
         if (!await ready() || !active()) return;
         rows = scan(root);
         if (mode() === 'add') quantities();else root.querySelectorAll('.tba-rule').forEach(el => el.remove());
@@ -387,7 +387,7 @@ function startBazaarAuto(win, doc) {
         if (event.type === 'input' && !writing && !event.target.closest(owned)) {
             // Capture edits immediately, including before the catalogue has loaded.
             if (event.target.matches('input.input-money, .price input, [class*="price___"] input, [class*="priceMobile___"] input')) {
-                manualPrice.add(event.target);event.target.dataset.tbaState = 'manual';event.target.title = 'Bazaar Auto: din egen pris.';
+                manualPrice.add(event.target);event.target.dataset.tbaState = 'manual';event.target.title = 'Bazaar Auto: Your manual price.';
             }
             if (event.target.matches('.amount input, [class*="amount___"] input')) manualQty.add(event.target);
             for (const row of rows) {
@@ -404,21 +404,21 @@ function startBazaarAuto(win, doc) {
         if (event.type !== 'submit' && (!button || button.closest(owned) || !/^(add to (?:your )?bazaar|save changes)$/i.test((button.textContent || button.value || '').trim()))) return;
         if (event.type === 'submit' && !event.target.closest('#bazaarRoot')) return;
         if (!catalogue || !settings.ownId) {
-            event.preventDefault();event.stopImmediatePropagation();announce(bootError || 'Venter på vareoplysninger og spiller-ID, så priser og lagerregler kan kontrolleres.');return;
+            event.preventDefault();event.stopImmediatePropagation();announce(bootError || 'Waiting for the item catalogue and your player ID before checking prices and stock rules.');return;
         }
         const root = doc.getElementById('bazaarRoot');rows = scan(root);
         let error = '';
         if (mode() === 'add') {
             for (const [id, group] of groups()) {
                 const policy = rule(rules[id]), count = group.reduce((sum, row) => sum + quantityOf(row), 0);
-                if (policy.mode === 'reserve' && count > Math.max(0, group.reduce((sum, row) => sum + row.available, 0) - policy.keep)) error = 'Antallet af ' + group[0].item.name + ' overskrider din lagerreserve.';
-                if (group.some(row => row.quantity && number(row.quantity) > row.available)) error = 'Et antal overstiger den indlæste beholdning.';
-                if (group.some(row => row.quantity && row.quantity.value !== '' && (!/^[\d,\s]+$/.test(row.quantity.value) || !Number.isSafeInteger(Number(row.quantity.value.replace(/[,\s]/g, '')))))) error = 'Angiv hele, positive antal eller 0.';
+                if (policy.mode === 'reserve' && count > Math.max(0, group.reduce((sum, row) => sum + row.available, 0) - policy.keep)) error = 'The quantity of ' + group[0].item.name + ' exceeds your stock reserve.';
+                if (group.some(row => row.quantity && number(row.quantity) > row.available)) error = 'A quantity exceeds the available stock.';
+                if (group.some(row => row.quantity && row.quantity.value !== '' && (!/^[\d,\s]+$/.test(row.quantity.value) || !Number.isSafeInteger(Number(row.quantity.value.replace(/[,\s]/g, '')))))) error = 'Enter quantities as whole numbers of 0 or more.';
             }
         }
-        if (!error && rows.some(row => eligible(row) && (!number(row.price) || row.price.dataset.tbaState === 'pending' && !manualPrice.has(row.price)))) error = 'Vent på de valgte varers priser, eller indtast priserne selv.';
+        if (!error && rows.some(row => eligible(row) && (!number(row.price) || row.price.dataset.tbaState === 'pending' && !manualPrice.has(row.price)))) error = 'Wait for prices for the selected items or enter them yourself.';
         if (error) {event.preventDefault();event.stopImmediatePropagation();announce(error);return;}
-        submitted = true;generation++;queued.clear();announce('Afleveret til Torn. Kontrollér bekræftelse og kvittering.');
+        submitted = true;generation++;queued.clear();announce('Submitted to Torn. Check the confirmation and receipt.');
     }
     doc.addEventListener('click', guard, true);doc.addEventListener('submit', guard, true);
     win.addEventListener('hashchange', () => {route = '';queued.clear();schedule();});

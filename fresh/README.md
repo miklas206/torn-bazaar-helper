@@ -1,56 +1,37 @@
-# Questionably Legal Bazaar Helper 8.0.0
+# Bazaar Auto on PC and Torn PDA
 
-Ny, selvstændig grundversion bygget fra bunden. Det tidligere script er kun brugt som reference til Torns formularfelter og API-forbindelser. Ingen jQuery, popup, varegennemgang, profiler eller afhængighed af v6/v7.
+Install or update the [published script](https://greasyfork.org/en/scripts/580791). For Torn PDA, choose END injection. Reload your Bazaar tab and open **Add items** or **Manage items**. Under **Settings**, save a Torn API key with access to the item catalogue and your player profile.
 
-Installationsfil: [bazaar-helper.user.js](../bazaar-helper.user.js).
+## Pricing
 
-## Kom i gang
+The suggested price is $1 below the cheapest other seller on Weav3r. The minimum is the larger of $1 and the Torn shop sell price. Listings without an identifiable seller and your own listings are excluded. The suggestion does not account for your purchase cost or Item Market prices.
 
-1. Opdatér den eksisterende Greasy Fork-installation. Slå en eventuel separat **Torn Bazaar Auto 1.0.0**-testkopi fra.
-2. Installér filen. I Torn PDA vælges indlæsning ved END.
-3. Åbn din Bazaar → Manage eller Add. Gem din Torn API-nøgle under Indstillinger. Scriptet bruger Torn API-valgene `items` og `profile` til varenavne og din spiller-ID.
-4. Brug siden normalt. Priser udfyldes automatisk i de indlæste formularfelter. Dine egne prisrettelser bevares, også mens et opslag er i gang.
-5. Kontrollér formularen og tryk selv på Torns Save changes eller Add to Bazaar. Scriptet indsender ikke formularen.
+Manage prices the loaded items. Add requests prices for selected items. **Refresh prices** requests new suggestions while preserving your manual edits. If a source fails or no eligible seller is available, the helper keeps the existing value and lets you enter a price. Check the form and press Torn’s own **Add to Bazaar** or **Save changes** when ready.
 
-## Priser
+## Quantities and stock rules
 
-Prisen er **$1 under den billigste anden sælger på Weav3rs Bazaar-marked**, dog mindst $1 og mindst varens salgspris til Torn-butikken. Dine egne annoncer og annoncer uden en identificerbar sælger frasorteres. Der foretages ingen sammenligning med Item Market i denne første version, og reglen garanterer ikke fortjeneste.
+- **Choose quantity** lets you enter a quantity for this visit.
+- **Use all (remember)** selects all loaded stock for that item, including on future visits.
+- **Keep at least (remember)** saves a reserve. For example, 83 units with a reserve of 50 leaves 33 available to list.
 
-Manage prissætter de indlæste felter automatisk ved besøg. Add henter kun priser til valgte varer. Opdater priser henter nye forslag uden at overskrive dine manuelle priser. Der kører ingen løbende markeds-polling. Hvis en kilde fejler eller ingen anden sælger findes, beholdes den eksisterende pris; du kan indtaste din egen pris.
+A reserve applies across loaded variants with the same item ID, including collapsed rows. Manual edits count toward the reserve and apply for the rest of the visit. Selecting a stock rule again reapplies it. Checkboxes for special variants are selected using Torn’s own controls. The helper does not open inventory groups. It checks quantities and selected prices before passing a submission to Torn.
 
-## Antal på Add-siden
+## Storage and requests
 
-Brug Torns eksisterende antalsfelt. Vælg en af tre regler ved varen:
+The script stores the key and settings in the userscript manager when available, otherwise in local storage. Stock rules use local storage. On upgrade from the earlier Bazaar Helper, an existing key is reused and automatic pricing starts switched off. PC and PDA have separate local settings.
 
-- **Vælg antal:** du skriver selv antallet. Dette konkrete antal huskes ikke til næste besøg.
-- **Alle — husk:** hele den indlæste beholdning vælges automatisk ved kommende besøg.
-- **Behold mindst — husk:** angiv dit minimumslager. Med 83 på lager og en reserve på 50 vælges 33.
+The item catalogue is cached for up to a day. Market requests are cached and deduplicated. At most two price jobs run concurrently. Torn requests are spaced at least 2.1 seconds apart and Weav3r requests at least 1.1 seconds apart. A rejected key is blocked for the session. The key is sent only to the Torn API.
 
-En reserve beregnes samlet over indlæste varianter af samme vare-ID, også hvis en indlæst variant er foldet sammen. Dine manuelle antalændringer gælder resten af dette besøg og tæller med i budgettet. Et eksplicit nyt valg af lagerregel anvender reglen igen på varen. Indsendelse stoppes lokalt, hvis et manuelt antal overskrider reserven, eller hvis valgte varer stadig mangler en pris.
+Pricing pauses when the page loses focus or after 60 seconds without interaction. Interact with the Bazaar page to resume. [Torn rules](https://www.torn.com/rules.php) · [Administrator clarification](https://www.torn.com/forums.php?a=0&b=0&f=1&p=threads&t=16534470)
 
-Ikke indlæste beholdninger medregnes ikke; beregningen er derfor konservativ. Scriptet åbner ikke grupper, henter ikke private lager-sider og klikker ikke på Torns variantkontroller. Særlige varianter med en checkbox skal vælges i Torn; prisen udfyldes derefter. Regeldropdownen for sådanne varianter er deaktiveret med en forklaring.
+## Verification
 
-## Data og indlæsning
-
-Indstillinger og API-nøgle gemmes under `tba_settings_v1` i scriptmanagerens lager, hvis det findes, ellers browserens localStorage. Lagerregler gemmes under `tba_stock_rules_v1` i localStorage. Ved opgradering genbruges en eksisterende API-nøgle fra den tidligere Bazaar Helper. Automatisk pris er slået fra ved denne migrering, så du selv kan aktivere den nye prisregel. De gamle data bevares. PC og PDA har hver deres lokale indstillinger.
-
-Varekataloget gemmes lokalt i op til et døgn. Markedsopslag deduplikeres, caches og behandles med højst to igangværende prisjobs. Torn-kald sendes med mindst 2,1 sekunders mellemrum og Weav3r-kald med mindst 1,1 sekund. En afvist nøgle låses i sessionen; der sendes ingen automatiske genforsøg. Nøglen sendes kun til api.torn.com.
-
-Arbejdet bruger den aktive Bazaar-side og API'er. Det stopper ved tab af fokus eller efter 60 sekunder uden interaktion og fortsætter, når du bruger siden igen. Implementationens afgrænsning følger [Torns scripting-regler](https://www.torn.com/rules.php) og [administratorens præcisering](https://www.torn.com/forums.php?a=0&b=0&f=1&p=threads&t=16534470). Det er ikke en individuel godkendelse fra Torn.
-
-## Verifikation
-
-13 automatiske tests af prisberegning, lagerfordeling, caching, transport, rate limits og afviste nøgler. Chromium-tests på PC- og mobilbredde med simulerede Torn-formularer og API-svar dækker frisk installation, gemte regler efter genindlæsning, manuelle ændringer under indlæsning, sammenfoldede varianter, genbrugte DOM-rækker og én indsendelse via den normale Torn-knap. Simuleret tab af fokus kontrollerer, at et sent API-svar ikke skriver i baggrunden, og at nye felter genbruger pris-cachen.
-
-Browserpakken bruger simulerede formularer og API-svar.
+Run the following from the repository root. The browser suite uses simulated Torn forms and API responses and exercises desktop and PDA behaviour.
 
 ```sh
 python3 fresh/build.py
-node --check bazaar-helper.user.js
 npm ci
 npx playwright install chromium
 npm test
 npm run test:browser
 ```
-
-Browser-testene kræver Playwright og Chromium. Scriptet selv har ingen eksterne JavaScript-afhængigheder.
