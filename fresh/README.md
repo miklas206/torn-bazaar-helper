@@ -14,7 +14,7 @@ Tick a row to select one unit, or type the desired number in Torn’s quantity f
 
 ## Saved stock rules
 
-In **Settings**, enable **Show saved stock rules on each row** to edit the following rules. Saved rules also apply when their controls are hidden.
+Stock rules are visible by default. In **Settings → Add items**, turn off **Show saved stock rules on each row** for a more compact list. Your choice is remembered. Saved rules also apply when their controls are hidden.
 
 - **Choose quantity** lets you enter a quantity for this visit.
 - **Use all (remember)** selects all loaded stock for that item, including on future visits.

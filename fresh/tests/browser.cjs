@@ -43,6 +43,21 @@ async function addScenario(browser,mobile){
     assert.equal(f.calls.filter(call=>call.id).length,0);
     assert.equal(await page.locator('[role=dialog],.qlbh-popup,.qlbh-wrapper').count(),0);
     const first=page.locator('#q1a').locator('xpath=ancestor::li'),flower=page.locator('#q2').locator('xpath=ancestor::li');
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    const stockRules = page.getByLabel('Show saved stock rules on each row');
+    const bounds = await page.locator('#tba-settings').boundingBox();
+    assert.ok(bounds && bounds.x >= 0 && bounds.y >= 0);
+    if (mobile) assert.ok(Math.abs(bounds.y + bounds.height - page.viewportSize().height) < 2);
+    else assert.equal(bounds.x,16);
+    assert.equal(await stockRules.isChecked(),true);
+    await stockRules.uncheck();
+    await page.keyboard.press('Escape');
+    assert.equal(await first.locator('[data-role=rule]').isVisible(),false);
+    await page.reload();await f.inject();
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    assert.equal(await stockRules.isChecked(),false);
+    await stockRules.check();
+    await page.getByRole('button',{name:'Close settings'}).click();
     const pick = first.getByRole('checkbox', {name:'Select Xanax'});
     await pick.check();
     await page.waitForFunction(()=>document.querySelector('#q1a').value==='1');
@@ -55,9 +70,6 @@ async function addScenario(browser,mobile){
     await page.waitForFunction(()=>document.querySelector('#q1a').value==='30');
     await pick.uncheck();
     assert.equal(f.posts.length,0);
-    await page.locator('#tba-panel summary').click();
-    await page.getByLabel('Show saved stock rules on each row').check();
-    await page.locator('#tba-panel summary').click();
     await first.locator('[data-role=rule]').selectOption('reserve');
     await first.locator('[data-role=keep]').fill('50');await page.locator('h1').click();
     await page.waitForFunction(()=>document.querySelector('#q1a').value==='30'&&document.querySelector('#q1b').value==='3');
@@ -130,14 +142,15 @@ async function manageScenario(browser,mobile){
 async function installScenario(browser,mobile){
     const f=await fixture(browser,{mobile,fresh:true}),{page}=f;
     await page.waitForTimeout(250);assert.equal((await page.evaluate(()=>tornCalls)).length,0);assert.equal(f.calls.filter(call=>call.id).length,0);
-    assert.equal(await page.locator('#tba-panel summary').innerText(),'Settings');
+    assert.equal(await page.locator('[data-action=settings]').innerText(),'Settings');
     assert.equal(await page.locator('[data-action=refresh]').innerText(),'Refresh prices');
     assert.equal(await page.locator('[name=key]').getAttribute('aria-label'),'Torn API key');
+    await page.locator('[data-action=settings]').click();
     await page.locator('[name=key]').fill('bad-key');await page.locator('[data-action=save-key]').click();
     await page.waitForFunction(()=>document.querySelector('[data-role=status]').textContent.includes('API error 2'));
     await page.locator('h1').click();await page.locator('[data-action=refresh]').click();await page.waitForTimeout(250);
     assert.equal((await page.evaluate(()=>tornCalls)).filter(url=>url.includes('bad-key')).length,1);
-    await page.locator('summary').click();await page.locator('[name=key]').fill('test-key');await page.locator('[data-action=save-key]').click();
+    await page.locator('[data-action=settings]').click();await page.locator('[name=key]').fill('test-key');await page.locator('[data-action=save-key]').click();
     await page.waitForSelector('.tba-rule',{state:'attached'});assert.deepEqual(f.errors,[]);assert.equal(f.posts.length,0);
     await f.context.close();console.log('PASS '+(mobile?'PDA':'PC')+' fresh install, key rejection lock, replacement, no-key/no-selection makes no market requests');
 }

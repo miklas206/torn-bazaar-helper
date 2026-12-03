@@ -4,7 +4,7 @@ function startBazaarAuto(win, doc) {
     const marker = doc.createElement('meta');marker.id = 'tba-installed';doc.head.appendChild(marker);
     const CONFIG = 'tba_settings_v1', RULES = 'tba_stock_rules_v1', CATALOG = 'tba_catalogue_v1';
     const {integer, cleanName, rule, allocate} = BazaarModel;
-    const read = (key, fallback) => {try {return JSON.parse(win.localStorage.getItem(key)) || fallback;} catch {return fallback;}};
+    const read = (key, fallback) => {try {return JSON.parse(win.localStorage.getItem(key)) ?? fallback;} catch {return fallback;}};
     let stored;
     try {stored = typeof GM_getValue === 'function' ? GM_getValue(CONFIG, null) : read(CONFIG, null);} catch {stored = null;}
     let settings = {key: typeof stored?.key === 'string' ? stored.key : '', enabled: stored?.enabled !== false, ownId: integer(stored?.ownId)};
@@ -47,25 +47,68 @@ function startBazaarAuto(win, doc) {
         let panel = doc.getElementById('tba-panel');
         if (panel) return panel;
         panel = doc.createElement('section');panel.id = 'tba-panel';panel.setAttribute('aria-label', 'Bazaar Auto');
-        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.1.0</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><details><summary>Settings</summary><div class="tba-settings"><label>Torn API key<input name="key" type="password" autocomplete="off" spellcheck="false" aria-label="Torn API key"></label><button type="button" data-action="save-key">Save key</button><label data-role="stock-options"><input type="checkbox" name="show-rules"> Show saved stock rules on each row</label><p>Prices are $1 below the cheapest other seller on Weav3r, with the Torn shop sell price as the minimum. Your key is sent only to the Torn API.</p></div></details></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
-        panel.querySelector('[name=show-rules]').checked = !!read('tba_show_rules', false);
+        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.2.0</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><button type="button" data-action="settings" aria-controls="tba-settings" aria-expanded="false">Settings</button></div>
+            <section id="tba-settings" popover="manual" hidden aria-labelledby="tba-settings-title">
+                <header><h2 id="tba-settings-title" tabindex="-1">Bazaar settings</h2><button type="button" data-action="close-settings" aria-label="Close settings">×</button></header>
+                <div class="tba-settings-body">
+                    <details open><summary>API key and pricing</summary>
+                        <label class="tba-key-label">Torn API key<input name="key" type="password" autocomplete="off" spellcheck="false" aria-label="Torn API key"></label>
+                        <button type="button" data-action="save-key">Save key</button><span data-role="key-status" role="status"></span>
+                        <p>Prices are $1 below the cheapest other seller on Weav3r, with the Torn shop sell price as the minimum. Your key is sent only to the Torn API.</p>
+                    </details>
+                    <details open><summary>Add items</summary>
+                        <label class="tba-option"><input type="checkbox" name="show-rules"> Show saved stock rules on each row</label><span data-role="stock-status" role="status"></span>
+                    </details>
+                </div>
+            </section><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
+        panel.querySelector('[name=show-rules]').checked = !!read('tba_show_rules', true);
         panel.querySelector('[name=show-rules]').addEventListener('change', event => {
             root.classList.toggle('tba-show-rules', event.target.checked);
-            try { win.localStorage.setItem('tba_show_rules', JSON.stringify(event.target.checked)); } catch {}
+            try {win.localStorage.setItem('tba_show_rules', JSON.stringify(event.target.checked));}
+            catch {text(panel.querySelector('[data-role=stock-status]'), 'This setting applies only to this visit.');}
         });
         root.classList.toggle('tba-show-rules', panel.querySelector('[name=show-rules]').checked);
         panel.querySelector('[name=enabled]').checked = settings.enabled;
         panel.querySelector('[name=key]').value = settings.key;
-        panel.querySelector('details').open = !settings.key;
+        const drawer = panel.querySelector('#tba-settings');
+        const trigger = panel.querySelector('[data-action=settings]');
+        const title = drawer.querySelector('h2');
+        function closeSettings() {
+            if (drawer.hidePopover) drawer.hidePopover();
+            drawer.hidden = true;
+            trigger.setAttribute('aria-expanded', 'false');
+            trigger.focus({preventScroll: true});
+        }
+        trigger.addEventListener('click', () => {
+            if (trigger.getAttribute('aria-expanded') === 'true') {closeSettings();return;}
+            drawer.hidden = false;
+            if (drawer.showPopover) drawer.showPopover();
+            trigger.setAttribute('aria-expanded', 'true');
+            title.focus({preventScroll: true});
+        });
+        drawer.addEventListener('toggle', event => {
+            if (event.newState === 'closed') {
+                drawer.hidden = true;
+                trigger.setAttribute('aria-expanded', 'false');
+            }
+        });
+        drawer.querySelector('[data-action=close-settings]').addEventListener('click', closeSettings);
+        drawer.addEventListener('keydown', event => {
+            if (event.key === 'Escape') {event.preventDefault();closeSettings();}
+            if (event.key === 'Enter' && event.target.name === 'key') {
+                event.preventDefault();
+                drawer.querySelector('[data-action=save-key]').click();
+            }
+        });
         panel.querySelector('[name=enabled]').addEventListener('change', event => {
             settings.enabled = event.target.checked;
             try {saveSettings();reset();schedule();} catch {announce('This browser could not save the setting.');}
         });
         panel.querySelector('[data-action=save-key]').addEventListener('click', () => {
             const key = panel.querySelector('[name=key]').value.trim();
-            if (!key) {announce('Enter a Torn API key.');return;}
+            if (!key) {text(drawer.querySelector('[data-role=key-status]'), 'Enter a Torn API key.');return;}
             settings = {...settings, key, ownId: 0};boot = null;bootError = '';reset();api.clear();
-            try {saveSettings();panel.querySelector('details').open = false;schedule();}
+            try {saveSettings();text(drawer.querySelector('[data-role=key-status]'), '');closeSettings();schedule();}
             catch {announce('Could not save your key. Check the script’s storage permissions.');}
         });
         panel.querySelector('[data-action=refresh]').addEventListener('click', () => {reset();api.clear();bootError = '';schedule();});
@@ -188,7 +231,8 @@ function startBazaarAuto(win, doc) {
                     return;
                 }
                 if (!settings.key) {
-                    doc.querySelector('#tba-panel details').open = true;
+                    const trigger = doc.querySelector('#tba-panel [data-action=settings]');
+                    if (trigger.getAttribute('aria-expanded') === 'false') trigger.click();
                     pick.checked = current > 0;
                     return;
                 }
@@ -319,7 +363,6 @@ function startBazaarAuto(win, doc) {
         if (route !== win.location.href) {route = win.location.href;reset(true);rows = [];}
         const panel = mount(root);
         const isAdd = mode() === 'add';
-        panel.querySelector('[data-role=stock-options]').hidden = !isAdd;
         if (!isAdd) root.querySelectorAll('.tba-quick, .tba-rule').forEach(el => el.remove());
         else if (!catalogue || !settings.ownId || !active()) scan(root, !catalogue).forEach(showQuick);
         text(panel.querySelector('[data-role=help]'), mode() === 'add' ? 'Tick an item for one unit, edit its quantity, or choose All. Selected items are priced automatically.' : 'Prices fill in automatically for loaded items. You can edit any price. Review your changes before pressing Save changes.');
