@@ -47,7 +47,7 @@ function startBazaarAuto(win, doc) {
         let panel = doc.getElementById('tba-panel');
         if (panel) return panel;
         panel = doc.createElement('section');panel.id = 'tba-panel';panel.setAttribute('aria-label', 'Bazaar Auto');
-        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.0.2</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><details><summary>Settings</summary><div class="tba-settings"><label>Torn API key<input name="key" type="password" autocomplete="off" spellcheck="false" aria-label="Torn API key"></label><button type="button" data-action="save-key">Save key</button><p>Prices are $1 below the cheapest other seller on Weav3r, with the Torn shop sell price as the minimum. Your key is sent only to the Torn API.</p></div></details></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
+        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.0.3</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><details><summary>Settings</summary><div class="tba-settings"><label>Torn API key<input name="key" type="password" autocomplete="off" spellcheck="false" aria-label="Torn API key"></label><button type="button" data-action="save-key">Save key</button><p>Prices are $1 below the cheapest other seller on Weav3r, with the Torn shop sell price as the minimum. Your key is sent only to the Torn API.</p></div></details></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
         panel.querySelector('[name=enabled]').checked = settings.enabled;
         panel.querySelector('[name=key]').value = settings.key;
         panel.querySelector('details').open = !settings.key;
@@ -235,8 +235,12 @@ function startBazaarAuto(win, doc) {
     function progress() {
         const selected = rows.filter(eligible), failed = selected.filter(row => errors.has(row.item.id) && !manualPrice.has(row.price));
         const filled = selected.filter(row => number(row.price) > 0 && (manualPrice.has(row.price) || states.get(row.price)?.generation === generation && states.get(row.price)?.done));
-        const prefix = mode() === 'add' ? `${selected.length} rows selected` : `${rows.length} rows loaded`;
-        announce(`${prefix} · ${filled.length} prices ready${failed.length ? ' · ' + failed.length + ' need a manual price: ' + errors.get(failed[0].item.id) : queued.size || running.size ? ' · fetching prices…' : ''}`);
+        const count = mode() === 'add' ? selected.length : rows.length;
+        const prefix = count + (count === 1 ? ' row ' : ' rows ') + (mode() === 'add' ? 'selected' : 'loaded');
+        const readyText = filled.length + (filled.length === 1 ? ' price ready' : ' prices ready');
+        const detail = failed.length ? ' · ' + failed.length + (failed.length === 1 ? ' needs' : ' need') + ' a manual price: ' + errors.get(failed[0].item.id)
+            : queued.size || running.size ? ' · fetching prices…' : '';
+        announce(prefix + ' · ' + readyText + detail);
     }
     async function tick() {
         const root = doc.querySelector('#bazaarRoot');
