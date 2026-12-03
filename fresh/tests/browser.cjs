@@ -4,7 +4,7 @@ const items={1:{name:'Xanax',market_value:1000,sell_price:60},2:{name:'Flower',m
 async function fixture(browser,{mobile=false,view='add',fresh=false,gate=false,legacy=false}={}){
     const context=await browser.newContext({viewport:{width:mobile?390:1365,height:900},userAgent:mobile?'TornPDA Android':'Mozilla/5.0 Chrome Desktop'}),page=await context.newPage();
     const errors=[],calls=[],posts=[];page.on('pageerror',error=>errors.push(error.message));
-    const native=(id,name,n)=>`<${view==='manage'?'div':'li'} class="${view==='manage'?'item___fixture':'clearfix'}"><div class="title-wrap"><span class="name-wrap"><span class="t-overflow">${name}</span></span><span class="item-amount qty">×${n}</span></div>${view==='add'?`<div class="amount"><input id="q${id}" type="number" max="${n}" aria-label="Antal ${name}"></div>`:''}<div class="price"><input id="p${id}" class="input-money" value="${view==='manage'?'1,000':''}" aria-label="Pris ${name}"></div></${view==='manage'?'div':'li'}>`;
+    const native=(id,name,n)=>`<${view==='manage'?'div':'li'} class="${view==='manage'?'item___fixture':'clearfix'}"><div class="title-wrap"><span class="name-wrap"><span class="t-show">x${n}&nbsp;</span><span class="t-overflow">${name}</span><span class="t-hide">&nbsp;x${n}</span></span><span class="item-amount qty">×${n}</span></div>${view==='add'?`<div class="amount"><input id="q${id}" type="number" max="${n}" aria-label="Antal ${name}"></div>`:''}<div class="price"><input id="p${id}" class="input-money" value="${view==='manage'?'1,000':''}" aria-label="Pris ${name}"></div></${view==='manage'?'div':'li'}>`;
     const html=`<!doctype html><html><head><meta charset="utf-8"><style>body{background:#1b1b1b;color:#ddd;font:13px Arial;margin:16px}#bazaarRoot{max-width:1100px;margin:auto}.items-wrap{margin:0}.items-cont{padding:0;list-style:none}.items-cont li,.items-cont>div{display:grid;grid-template-columns:minmax(0,1fr) ${view==='add'?'60px ':''}90px;gap:8px;align-items:center;border-bottom:1px solid #444;padding:8px;background:#2b2b2b}.title-wrap{display:flex;align-items:center;flex-wrap:wrap;gap:5px}.price input,.amount input{box-sizing:border-box;width:100%;background:#111;border:1px solid #555;color:#ddd;padding:5px}button{cursor:pointer}h1{font-size:18px}.t-overflow{font-weight:bold}</style></head><body><div id="bazaarRoot"><form class="items-wrap"><h1>${view==='add'?'Add to your bazaar':'Manage your bazaar'}</h1><ul class="items-cont">${native('1a','Xanax',30)}${view==='add'?native('1b','Xanax',53):''}${native('2','Flower',20)}${native('3','Can',7)}</ul><button id="native-save" type="button">${view==='add'?'Add to Bazaar':'Save changes'}</button></form></div><script>document.querySelector('#native-save').addEventListener('click',()=>fetch('/bazaar.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify([...document.querySelectorAll('.price input')].map(input=>({price:input.value,quantity:input.closest('li,[class*="item___"]').querySelector('.amount input')?.value})))}));</script></body></html>`;
     await page.route('https://www.torn.com/**',route=>{
         if(route.request().method()==='POST'){posts.push(route.request().postDataJSON());return route.fulfill({contentType:'application/json',body:'{"success":true}'});}
@@ -39,13 +39,38 @@ async function fixture(browser,{mobile=false,view='add',fresh=false,gate=false,l
 async function addScenario(browser,mobile){
     const f=await fixture(browser,{mobile,gate:true}),{page}=f;
     await page.locator('#native-save').click();assert.equal(f.posts.length,0);
-    await page.waitForSelector('.tba-rule');
+    await page.waitForSelector('.tba-rule',{state:'attached'});
     assert.equal(f.calls.filter(call=>call.id).length,0);
     assert.equal(await page.locator('[role=dialog],.qlbh-popup,.qlbh-wrapper').count(),0);
     const first=page.locator('#q1a').locator('xpath=ancestor::li'),flower=page.locator('#q2').locator('xpath=ancestor::li');
+    const pick = first.getByRole('checkbox', {name:'Select Xanax'});
+    await pick.check();
+    await page.waitForFunction(()=>document.querySelector('#q1a').value==='1');
+    await page.locator('#q1a').fill('4');
+    await pick.uncheck();
+    await page.waitForFunction(()=>document.querySelector('#q1a').value==='');
+    await pick.check();
+    await page.waitForFunction(()=>document.querySelector('#q1a').value==='4');
+    await first.getByRole('button',{name:'Select all available Xanax'}).click();
+    await page.waitForFunction(()=>document.querySelector('#q1a').value==='30');
+    await pick.uncheck();
+    assert.equal(f.posts.length,0);
+    await page.locator('#tba-panel summary').click();
+    await page.getByLabel('Show saved stock rules on each row').check();
+    await page.locator('#tba-panel summary').click();
     await first.locator('[data-role=rule]').selectOption('reserve');
     await first.locator('[data-role=keep]').fill('50');await page.locator('h1').click();
     await page.waitForFunction(()=>document.querySelector('#q1a').value==='30'&&document.querySelector('#q1b').value==='3');
+    const second = page.locator('#q1b').locator('xpath=ancestor::li');
+    await second.getByRole('checkbox', {name:'Select Xanax'}).uncheck();
+    await page.waitForFunction(()=>document.querySelector('#q1b').value==='');
+    await second.getByRole('button', {name:'Select all available Xanax'}).click();
+    await page.waitForFunction(()=>document.querySelector('#q1b').value==='3');
+    // Reapply the saved rule so both variants follow the shared budget again.
+    await first.locator('[data-role=keep]').fill('49');
+    await page.locator('h1').click();
+    await first.locator('[data-role=keep]').fill('50');
+    await page.locator('h1').click();
     await flower.locator('[data-role=rule]').selectOption('all');
     await page.waitForFunction(()=>document.querySelector('#q2').value==='20');
     await page.locator('#native-save').click();assert.equal(f.posts.length,0);
@@ -69,7 +94,7 @@ async function addScenario(browser,mobile){
     assert.match(await page.locator('[data-role=status]').textContent(),/stock reserve/);
     await page.locator('#q1b').evaluate(el=>el.closest('li').style.display='');
     await page.locator('#q1b').fill('8');await page.locator('#native-save').click();await page.waitForTimeout(100);assert.equal(f.posts.length,1);
-    await page.reload();await f.inject();await page.waitForSelector('.tba-rule');
+    await page.reload();await f.inject();await page.waitForSelector('.tba-rule',{state:'attached'});
     await page.waitForFunction(()=>document.querySelector('#q1a').value==='30'&&document.querySelector('#q1b').value==='3'&&document.querySelector('#q2').value==='20');
     assert.equal(await first.locator('[data-role=keep]').inputValue(),'50');
     await page.waitForFunction(()=>document.querySelector('#p2').value==='1,999');
@@ -113,7 +138,7 @@ async function installScenario(browser,mobile){
     await page.locator('h1').click();await page.locator('[data-action=refresh]').click();await page.waitForTimeout(250);
     assert.equal((await page.evaluate(()=>tornCalls)).filter(url=>url.includes('bad-key')).length,1);
     await page.locator('summary').click();await page.locator('[name=key]').fill('test-key');await page.locator('[data-action=save-key]').click();
-    await page.waitForSelector('.tba-rule');assert.deepEqual(f.errors,[]);assert.equal(f.posts.length,0);
+    await page.waitForSelector('.tba-rule',{state:'attached'});assert.deepEqual(f.errors,[]);assert.equal(f.posts.length,0);
     await f.context.close();console.log('PASS '+(mobile?'PDA':'PC')+' fresh install, key rejection lock, replacement, no-key/no-selection makes no market requests');
 }
 async function pauseScenario(browser){

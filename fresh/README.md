@@ -8,7 +8,13 @@ The suggested price is $1 below the cheapest other seller on Weav3r. The minimum
 
 Manage prices the loaded items. Add requests prices for selected items. **Refresh prices** requests new suggestions while preserving your manual edits. If a source fails or no eligible seller is available, the helper keeps the existing value and lets you enter a price. Check the form and press Torn’s own **Add to Bazaar** or **Save changes** when ready.
 
-## Quantities and stock rules
+## Selecting items
+
+Tick a row to select one unit, or type the desired number in Torn’s quantity field. Untick to clear it. Ticking it again restores that quantity for this visit. **All** selects the available units on that row within your saved reserve. Either action starts pricing. For variants with Torn’s own selection control, use that control. Review your selections and press **Add to Bazaar** once.
+
+## Saved stock rules
+
+In **Settings**, enable **Show saved stock rules on each row** to edit the following rules. Saved rules also apply when their controls are hidden.
 
 - **Choose quantity** lets you enter a quantity for this visit.
 - **Use all (remember)** selects all loaded stock for that item, including on future visits.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Questionably Legal Bazaar Helper PC & PDA
 // @namespace    SlightlyLegal.Torn.Bazaar
-// @version      8.0.3
+// @version      8.1.0
 // @description  Automatic Bazaar prices and remembered Add quantities / stock reserves.
 // @author       Miklas
 // @license      MIT
@@ -159,7 +159,7 @@ function startBazaarAuto(win, doc) {
     let route = '', generation = 0, submitted = false, lastInteraction = 0, scheduled = false, writing = 0;
     let rows = [], states = new WeakMap(), fieldItems = new WeakMap(), manualQty = new WeakSet(), manualPrice = new WeakSet();
     const prices = new Map(), errors = new Map(), running = new Map();let queued = new Map();
-    const owned = '#tba-panel, .tba-rule';
+    const owned = '#tba-panel, .tba-rule, .tba-quick';
     const mode = () => /^#\/?(add|manage)(?:[/?&]|$)/i.exec(win.location.hash)?.[1]?.toLowerCase() || '';
     const foreground = () => !doc.hidden && doc.visibilityState === 'visible' && doc.hasFocus();
     const active = () => settings.enabled && !submitted && !!mode() && foreground() && lastInteraction > 0 && Date.now() - lastInteraction < 60000;
@@ -184,7 +184,13 @@ function startBazaarAuto(win, doc) {
         let panel = doc.getElementById('tba-panel');
         if (panel) return panel;
         panel = doc.createElement('section');panel.id = 'tba-panel';panel.setAttribute('aria-label', 'Bazaar Auto');
-        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.0.3</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><details><summary>Settings</summary><div class="tba-settings"><label>Torn API key<input name="key" type="password" autocomplete="off" spellcheck="false" aria-label="Torn API key"></label><button type="button" data-action="save-key">Save key</button><p>Prices are $1 below the cheapest other seller on Weav3r, with the Torn shop sell price as the minimum. Your key is sent only to the Torn API.</p></div></details></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
+        panel.innerHTML = `<div class="tba-top"><strong>Bazaar Auto <small>8.1.0</small></strong><label><input name="enabled" type="checkbox"> Automatic pricing</label><button type="button" data-action="refresh">Refresh prices</button><details><summary>Settings</summary><div class="tba-settings"><label>Torn API key<input name="key" type="password" autocomplete="off" spellcheck="false" aria-label="Torn API key"></label><button type="button" data-action="save-key">Save key</button><label data-role="stock-options"><input type="checkbox" name="show-rules"> Show saved stock rules on each row</label><p>Prices are $1 below the cheapest other seller on Weav3r, with the Torn shop sell price as the minimum. Your key is sent only to the Torn API.</p></div></details></div><p data-role="status" role="status" aria-live="polite"></p><p class="tba-help" data-role="help"></p>`;
+        panel.querySelector('[name=show-rules]').checked = !!read('tba_show_rules', false);
+        panel.querySelector('[name=show-rules]').addEventListener('change', event => {
+            root.classList.toggle('tba-show-rules', event.target.checked);
+            try { win.localStorage.setItem('tba_show_rules', JSON.stringify(event.target.checked)); } catch {}
+        });
+        root.classList.toggle('tba-show-rules', panel.querySelector('[name=show-rules]').checked);
         panel.querySelector('[name=enabled]').checked = settings.enabled;
         panel.querySelector('[name=key]').value = settings.key;
         panel.querySelector('details').open = !settings.key;
@@ -247,7 +253,7 @@ function startBazaarAuto(win, doc) {
         return boot;
     }
     function visible(input) {return input.getClientRects().length > 0 && win.getComputedStyle(input).visibility !== 'hidden';}
-    function scan(root) {
+    function scan(root, preview = false) {
         const result = [], seen = new Set();
         // Include already loaded variants in the shared stock budget. Prefer the
         // visible desktop/mobile field when a row has both, and never open groups.
@@ -257,9 +263,9 @@ function startBazaarAuto(win, doc) {
             if (price.disabled || price.readOnly || price.type === 'hidden' || price.closest(owned)) continue;
             const row = price.closest('li.clearfix, [class*="item___"], tr');
             if (!row || seen.has(row) || row.matches('.parent-group[data-group="parent"]')) continue;
-            const title = row.querySelector('.name-wrap .t-overflow, [class*="desc___"] b, .name-wrap, b');
+            const title = row.querySelector('.name-wrap .t-overflow') || row.querySelector('[class*="desc___"] b, .name-wrap, b');
             const item = byId.get(integer(row.getAttribute('data-item-id'))) || byName.get(cleanName(title?.textContent));
-            if (!item) continue;
+            if (!item && !preview) {row.querySelector('.tba-quick')?.remove();continue;}
             seen.add(row);
             const quantity = mode() === 'add' ? [...row.querySelectorAll('.amount input, [class*="amount___"] input')].find(input =>
                 !input.disabled && !input.readOnly && !/^(checkbox|radio|hidden|button|submit)$/.test(input.type) && !input.closest(owned)) : null;
@@ -267,12 +273,12 @@ function startBazaarAuto(win, doc) {
             const count = integer(row.querySelector('.item-amount.qty')?.textContent?.replace(/^[x×]\s*/i, ''));
             const suffix = /[x×]\s*([\d,]+)\s*$/i.exec(title?.textContent || '');
             const choice = mode() === 'add' ? [...row.querySelectorAll('input[type=checkbox],input[type=radio]')].find(input => !input.disabled && !input.closest(owned)) : null;
-            if (fieldItems.has(price) && fieldItems.get(price) !== item.id) {
+            if (item && fieldItems.has(price) && fieldItems.get(price) !== item.id) {
                 states.delete(price);manualPrice.delete(price);if (quantity) manualQty.delete(quantity);
                 price.dataset.tbaState = 'pending';price.title = 'Bazaar Auto: Item changed. Waiting for its price.';
             }
-            fieldItems.set(price, item.id);
-            result.push({row, item, price, quantity, choice, available: max || count || integer(suffix?.[1]) || (quantity || choice ? 1 : 0)});
+            if (item) fieldItems.set(price, item.id);
+            result.push({row, item: item || {name: title?.textContent?.trim() || 'item'}, price, quantity, choice, available: max || count || integer(suffix?.[1]) || (quantity || choice ? 1 : 0)});
         }
         return result;
     }
@@ -288,6 +294,71 @@ function startBazaarAuto(win, doc) {
         const result = new Map();
         for (const row of rows) {if (!result.has(row.item.id)) result.set(row.item.id, []);result.get(row.item.id).push(row);}
         return result;
+    }
+    const quickRows = new WeakMap();
+    function showQuick(row) {
+        let control = row.row.querySelector('.tba-quick');
+        let entry = control && quickRows.get(control);
+        if (!row.quantity) {control?.remove();return;}
+        if (!entry || entry.row.quantity !== row.quantity || entry.row.item.name !== row.item.name) {
+            control?.remove();
+            control = doc.createElement('span');
+            control.className = 'tba-quick';
+            control.innerHTML = '<label><input type="checkbox" data-role="pick"></label><button type="button" data-role="all">All</button>';
+            const pick = control.querySelector('input'), all = control.querySelector('button');
+            pick.setAttribute('aria-label', 'Select ' + row.item.name);
+            all.setAttribute('aria-label', 'Select all available ' + row.item.name);
+            all.title = 'Use all available stock within your reserve';
+            entry = {row, pick, all, lastQuantity: 0, request: 0};
+            quickRows.set(control, entry);
+            async function choose(allStock) {
+                const request = ++entry.request;
+                const selected = allStock || pick.checked;
+                const current = quantityOf(entry.row);
+                const wanted = current || entry.lastQuantity || 1;
+                if (current) entry.lastQuantity = current;
+                entry.pending = false;
+                if (!selected) {
+                    manualQty.add(entry.row.quantity);
+                    write(entry.row.quantity, '');
+                    schedule();
+                    return;
+                }
+                if (!settings.key) {
+                    doc.querySelector('#tba-panel details').open = true;
+                    pick.checked = current > 0;
+                    return;
+                }
+                entry.pending = true;
+                const loaded = await ready();
+                if (request !== entry.request || !control.isConnected) return;
+                entry.pending = false;
+                if (!loaded || !active()) {pick.checked = quantityOf(entry.row) > 0;return;}
+                const currentRows = scan(doc.getElementById('bazaarRoot'));
+                const target = currentRows.find(r => r.quantity === entry.row.quantity);
+                if (!target) {pick.checked = current > 0;announce('This item could not be matched to the Torn catalogue.');return;}
+                const policy = rule(rules[target.item.id]);
+                let limit = target.available;
+                if (policy.mode === 'reserve') {
+                    const remaining = currentRows.filter(r => r.item.id === target.item.id)
+                        .reduce((sum, r) => sum + r.available - (r.quantity === target.quantity ? 0 : quantityOf(r)), 0);
+                    limit = Math.max(0, Math.min(limit, remaining - policy.keep));
+                }
+                const amount = allStock ? limit : Math.min(wanted, limit);
+                manualQty.add(target.quantity);
+                write(target.quantity, amount || '');
+                pick.checked = amount > 0;
+                if (amount) entry.lastQuantity = amount;
+                schedule();
+            }
+            control.addEventListener('click', event => event.stopPropagation());
+            pick.addEventListener('change', () => void choose(false));
+            all.addEventListener('click', () => void choose(true));
+            (row.row.querySelector('.title-wrap') || row.row).appendChild(control);
+        }
+        entry.row = row;
+        entry.pick.checked = entry.pending || quantityOf(row) > 0;
+        entry.pick.disabled = entry.all.disabled = !settings.enabled || submitted;
     }
     function rowRule(row) {
         let controls = row.row.querySelector('.tba-rule');
@@ -384,14 +455,18 @@ function startBazaarAuto(win, doc) {
         if (!root || !mode()) {doc.getElementById('tba-panel')?.remove();return;}
         if (route !== win.location.href) {route = win.location.href;reset(true);rows = [];}
         const panel = mount(root);
-        text(panel.querySelector('[data-role=help]'), mode() === 'add' ? 'Enter a quantity in Torn’s field. “Use all” and “Keep at least” are saved per item. Review your selection before pressing Add to Bazaar.' : 'Prices fill in automatically for loaded items. You can edit any price. Review your changes before pressing Save changes.');
+        const isAdd = mode() === 'add';
+        panel.querySelector('[data-role=stock-options]').hidden = !isAdd;
+        if (!isAdd) root.querySelectorAll('.tba-quick, .tba-rule').forEach(el => el.remove());
+        else if (!catalogue || !settings.ownId || !active()) scan(root, !catalogue).forEach(showQuick);
+        text(panel.querySelector('[data-role=help]'), mode() === 'add' ? 'Tick an item for one unit, edit its quantity, or choose All. Selected items are priced automatically.' : 'Prices fill in automatically for loaded items. You can edit any price. Review your changes before pressing Save changes.');
         if (!settings.enabled) {announce('Automatic pricing is off.');return;}
         if (submitted) {announce('Submitted to Torn. Check the confirmation and receipt.');return;}
         if (!settings.key) {announce('Save your Torn API key in Settings to get started.');return;}
         if (!active()) {announce('Interact with the Bazaar page to start or resume pricing.');return;}
         if (!await ready() || !active()) return;
         rows = scan(root);
-        if (mode() === 'add') quantities();else root.querySelectorAll('.tba-rule').forEach(el => el.remove());
+        if (isAdd) {quantities();rows.forEach(showQuick);}
         priceRows();progress();
     }
     function userEvent(event) {
@@ -450,6 +525,6 @@ function startBazaarAuto(win, doc) {
     schedule();
 }
 
-const style = document.createElement('style');style.textContent = "#tba-panel, #tba-panel *, .tba-rule, .tba-rule * { box-sizing:border-box; }\n#tba-panel { width:100%; margin:8px 0; padding:10px 12px; border:1px solid #454a50; border-radius:7px; background:#262a2f; color:#e5e8ec; font:12px/1.45 Arial,sans-serif; }\n#tba-panel .tba-top { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }\n#tba-panel strong { color:#d8e9f5; font-size:14px; } #tba-panel small { color:#9faab4; font-size:10px; }\n#tba-panel label { display:inline-flex; gap:6px; align-items:center; }\n#tba-panel button { padding:5px 9px; border:1px solid #686d74; border-radius:5px; background:linear-gradient(#44494f,#2f3339); color:#f2f2f2; cursor:pointer; font:12px Arial,sans-serif; }\n#tba-panel details { max-width:100%; } #tba-panel summary { cursor:pointer; color:#b9cddc; }\n#tba-panel .tba-settings { padding:8px 0 0; } #tba-panel .tba-settings label { display:block; margin-bottom:6px; }\n#tba-panel input[type=password] { display:block; width:230px; max-width:100%; margin-top:4px; padding:6px; border:1px solid #656a72; border-radius:4px; background:#181b1e; color:#fff; }\n#tba-panel p { margin:6px 0 0; overflow-wrap:anywhere; } #tba-panel .tba-help, #tba-panel .tba-settings p { color:#aab3bc; font-size:11px; }\n#tba-panel input[type=checkbox] { accent-color:#87b8d9; }\n.tba-rule { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; margin:3px 0 3px 8px; color:#c7cdd3; font:11px/1.4 Arial,sans-serif; vertical-align:middle; }\n.tba-rule label { display:inline-flex; align-items:center; gap:4px; }\n.tba-rule select, .tba-rule input { min-height:25px; max-width:100%; padding:3px 5px; border:1px solid #626870; border-radius:4px; background:#24282d; color:#eceef1; font:11px Arial,sans-serif; }\n.tba-rule select { max-width:155px; } .tba-rule input { width:65px; }\n.tba-rule [hidden] { display:none!important; }\ninput[data-tba-state=ready] { outline:1px solid #72a88a; outline-offset:1px; }\ninput[data-tba-state=error] { outline:1px solid #d5a65d; outline-offset:1px; }\n#tba-panel :focus-visible, .tba-rule :focus-visible { outline:2px solid #9cc7e5; outline-offset:2px; }\n@media(max-width:480px) { #tba-panel { padding:8px; } #tba-panel .tba-top { gap:7px 10px; } .tba-rule { margin-left:4px; } }\n";document.head.appendChild(style);
+const style = document.createElement('style');style.textContent = "#tba-panel, #tba-panel *, .tba-rule, .tba-rule * { box-sizing:border-box; }\n#tba-panel { width:100%; margin:8px 0; padding:10px 12px; border:1px solid #454a50; border-radius:7px; background:#262a2f; color:#e5e8ec; font:12px/1.45 Arial,sans-serif; }\n#tba-panel .tba-top { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }\n#tba-panel strong { color:#d8e9f5; font-size:14px; } #tba-panel small { color:#9faab4; font-size:10px; }\n#tba-panel label { display:inline-flex; gap:6px; align-items:center; }\n#tba-panel button { padding:5px 9px; border:1px solid #686d74; border-radius:5px; background:linear-gradient(#44494f,#2f3339); color:#f2f2f2; cursor:pointer; font:12px Arial,sans-serif; }\n#tba-panel details { max-width:100%; } #tba-panel summary { cursor:pointer; color:#b9cddc; }\n#tba-panel .tba-settings { padding:8px 0 0; } #tba-panel .tba-settings label { display:block; margin-bottom:6px; }\n#tba-panel input[type=password] { display:block; width:230px; max-width:100%; margin-top:4px; padding:6px; border:1px solid #656a72; border-radius:4px; background:#181b1e; color:#fff; }\n#tba-panel p { margin:6px 0 0; overflow-wrap:anywhere; } #tba-panel .tba-help, #tba-panel .tba-settings p { color:#aab3bc; font-size:11px; }\n#tba-panel input[type=checkbox] { accent-color:#87b8d9; }\n.tba-rule { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; margin:3px 0 3px 8px; color:#c7cdd3; font:11px/1.4 Arial,sans-serif; vertical-align:middle; }\n.tba-rule label { display:inline-flex; align-items:center; gap:4px; }\n.tba-rule select, .tba-rule input { min-height:25px; max-width:100%; padding:3px 5px; border:1px solid #626870; border-radius:4px; background:#24282d; color:#eceef1; font:11px Arial,sans-serif; }\n.tba-rule select { max-width:155px; } .tba-rule input { width:65px; }\n.tba-rule [hidden] { display:none!important; }\ninput[data-tba-state=ready] { outline:1px solid #72a88a; outline-offset:1px; }\ninput[data-tba-state=error] { outline:1px solid #d5a65d; outline-offset:1px; }\n#tba-panel :focus-visible, .tba-rule :focus-visible { outline:2px solid #9cc7e5; outline-offset:2px; }\n@media(max-width:480px) { #tba-panel { padding:8px; } #tba-panel .tba-top { gap:7px 10px; } .tba-rule { margin-left:4px; } }\n.tba-quick { display:inline-flex; align-items:center; gap:3px; margin-inline:4px; vertical-align:middle; }\n.tba-quick label, .tba-quick button { display:inline-flex; align-items:center; justify-content:center; min-width:28px; min-height:28px; cursor:pointer; }\n.tba-quick input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:#87b8d9; }\n.tba-quick button { padding:2px 6px; border:1px solid #686d74; border-radius:4px; background:#30353b; color:#f2f2f2; font:12px Arial,sans-serif; }\n.tba-quick :focus-visible { outline:2px solid #9cc7e5; outline-offset:1px; }\n#bazaarRoot:not(.tba-show-rules) .tba-rule, #tba-panel [hidden] { display:none!important; }\n";document.head.appendChild(style);
 startBazaarAuto(window, document);
 })();
